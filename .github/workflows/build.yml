@@ -35,6 +35,15 @@ jobs:
           tar --zstd -xf neutron-clang.tar.zst -C "$HOME/clang" --strip-components=1
           "$HOME/clang/bin/clang" --version | head -1
 
+      - name: Patch default TCP cong to bbr3
+        run: |
+          sed -i 's/default DEFAULT_BBRPLUS/default DEFAULT_BBR3/' net/ipv4/Kconfig
+          sed -i 's/        default "bbrplus" if DEFAULT_BBRPLUS/        default "bbrplus" if DEFAULT_BBRPLUS\n\tdefault "bbr3" if DEFAULT_BBR3/' net/ipv4/Kconfig
+          sed -i 's/^CONFIG_DEFAULT_BBRPLUS=y/CONFIG_DEFAULT_BBR3=y/' arch/arm64/configs/vayu_defconfig
+          sed -i 's/^CONFIG_DEFAULT_TCP_CONG="bbrplus"/CONFIG_DEFAULT_TCP_CONG="bbr3"/' arch/arm64/configs/vayu_defconfig
+          grep -n "DEFAULT_BBR3\DEFAULT_TCP_CONG" arch/arm64/configs/vayu_defconfig
+          grep -n "default DEFAULT_BBR3\\default \"bbr3\" if" net/ipv4/Kconfig
+
       - name: Build kernel
         run: |
           export PATH="$HOME/clang/bin:$PATH"
