@@ -47,12 +47,14 @@ jobs:
 
       - name: Package zip
         run: |
+          echo "=== boot dir ==="
+          ls -la "$GITHUB_WORKSPACE/out/arch/arm64/boot/"
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git /tmp/AnyKernel3
           cd /tmp/AnyKernel3
           rm -rf .git .github README.md
-          cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/Image" .
+          cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/Image" . || { echo "NO IMAGE"; exit 1; }
           [ -f "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtbo.img" ] && cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtbo.img" . || true
-          [ -f "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtb.img" ] && cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtb.img" .
+          [ -f "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtb.img" ] && cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtb.img" . || true
           cat > anykernel.sh <<'EOF'
           ### AnyKernel3 Ramdisk Mod Script
           properties() { '
@@ -65,15 +67,14 @@ jobs:
           device.name1=vayu
           '; }
           BLOCK=/dev/block/bootdevice/by-name/boot;
-          IS_SLOT_DEVICE=1;
+          IS_SLOT_DEVICE=0;
           RAMDISK_COMPRESSION=auto;
           PATCH_VBMETA_FLAG=auto;
           . tools/ak3-core.sh;
           dump_boot;
           write_boot;
           EOF
-          zip -r9 "$GITHUB_WORKSPACE/out/vayu-Winter-AnyKernel3.zip" .
-          -x "*.git*" "README.md" "*.md"
+          zip -r9 "$GITHUB_WORKSPACE/out/vayu-Winter-AnyKernel3.zip" . -x "*.git*" "README.md" "*.md"
 
       - name: Upload artifacts
         if: always()
