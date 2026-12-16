@@ -51,12 +51,12 @@ jobs:
           cd /tmp/AnyKernel3
           rm -rf .git .github README.md
           cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/Image" .
-          cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtbo.img" .
-          [ -f "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtb.img" ] && cp "$GITHUB_WORKSPACE/out/arm64/boot/dtb.img" .
+          [ -f "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtbo.img" ] && cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtbo.img" . || true
+          [ -f "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtb.img" ] && cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtb.img" .
           cat > anykernel.sh <<'EOF'
           ### AnyKernel3 Ramdisk Mod Script
           properties() { '
-          kernel.string=Winter Kernel (BBRvC + KernelSU Next) for vayu (Poco X3 Pro)
+          kernel.string=Winter Kernel (BBRv3 + KernelSU Next) for vayu (Poco X3 Pro)
           do.devicecheck=1
           do.modules=0
           do.systemless=0
