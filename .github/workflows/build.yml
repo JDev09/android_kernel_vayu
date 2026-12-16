@@ -14,15 +14,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
-      - name: Checkout 17-ksu base (SuSFS)
+      - name: Checkout
         run: |
-          git clone --depth=1 --quiet --branch 17-ksu "https://github.com/AnymoreProject/android_kernel_vayu.git" .
-          git remote add mine "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/JDev09/android_kernel_vayu.git"
-          git fetch --depth=1 mine bbrv3-4.14
-          git checkout mine/bbrv3-4.14 -- net/ipv4/tcp_bbr3.c net/ipv4/Kconfig net/ipv4/Makefile drivers/kernelsu/
-          printf '\nexport KSU_VERSION_OVERRIDE := 33314\nexport KSU_VERSION_TAG_OVERRIDE := v3.4.0-legacy\n' >> drivers/Makefile
-          sed -i 's/^NAME = Petit Gorille/NAME = Winter/' Makefile
-          sed -i 's/CONFIG_LOCALVERSION="-perf"/CONFIG_LOCALVERSION="-Winter"/' arch/arm64/configs/vayu_defconfig
+          git clone --depth=1 --quiet --branch bbrv3-4.14 "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/JDev09/android_kernel_vayu.git" .
 
       - name: Install build dependencies
         run: |
@@ -43,9 +37,12 @@ jobs:
 
       - name: Patch default TCP cong to bbr3
         run: |
+          sed -i 's/default DEFAULT_BBRPLUS/default DEFAULT_BBR3/' net/ipv4/Kconfig
+          sed -i 's/        default "bbrplus" if DEFAULT_BBRPLUS/        default "bbrplus" if DEFAULT_BBRPLUS\n\tdefault "bbr3" if DEFAULT_BBR3/' net/ipv4/Kconfig
           sed -i 's/^CONFIG_DEFAULT_BBRPLUS=y/CONFIG_DEFAULT_BBR3=y/' arch/arm64/configs/vayu_defconfig
           sed -i 's/^CONFIG_DEFAULT_TCP_CONG="bbrplus"/CONFIG_DEFAULT_TCP_CONG="bbr3"/' arch/arm64/configs/vayu_defconfig
           grep -n "DEFAULT_BBR3\|DEFAULT_TCP_CONG" arch/arm64/configs/vayu_defconfig || true
+          grep -n "default DEFAULT_BBR3\|default \"bbr3\" if" net/ipv4/Kconfig || true
 
       - name: Build kernel
         run: |
@@ -84,7 +81,7 @@ jobs:
           cat > anykernel.sh <<'EOF'
           ### AnyKernel3 Ramdisk Mod Script
           properties() { '
-          kernel.string=Winter Kernel (BBRv3 + KSU Next + SuSFS) for vayu (Poco X3 Pro)
+          kernel.string=Winter Kernel (BBRv3 + KernelSU Next) for vayu (Poco X3 Pro)
           do.devicecheck=1
           do.modules=0
           do.systemless=0
