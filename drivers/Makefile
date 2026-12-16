@@ -196,5 +196,5 @@ obj-$(CONFIG_GNSS)		+= gnss/
 obj-$(CONFIG_KSU) += kernelsu/
 
 # KernelSU Next version reported to the manager (legacy branch HEAD e5f5ec9)
-export KSU_VERSION_OVERRIDE := 33327
+export KSU_VERSION_OVERRIDE := 33314
 export KSU_VERSION_TAG_OVERRIDE := v3.4.0-legacy
