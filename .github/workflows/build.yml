@@ -25,8 +25,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison flex libssl-dev libelf-dev zip unzip ccache gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi device-tree-compiler python3 lz4
 
-      - name: Clone Clang 15
-        run: git clone --depth=1 --single-branch -b 15.0 "https://gitlab.com/crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r547379.git" "$HOME/clang"
+      - name: Install zstd
+        run: sudo apt-get install -y zstd
+
+      - name: Download Neutron Clang 24.0
+        run: |
+          mkdir -p "$HOME/clang"
+          cd /tmp
+          curl -fsSL --retry 5 -o neutron-clang.tar.zst "https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/06092026/neutron-clang-06092026.tar.zst"
+          echo "531083928c8e37f6b31e324dbfd0b5a8323f989b1c57ff2c1368b889b5b1bd30  neutron-clang.tar.zst" | sha256sum -c
+          tar --zstd -xf neutron-clang.tar.zst -C "$HOME/clang" --strip-components=1
+          "$HOME/clang/bin/clang" --version | head -1
 
       - name: Build kernel
         run: |
