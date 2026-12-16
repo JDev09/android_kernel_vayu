@@ -51,6 +51,29 @@ jobs:
           git commit -m "net: tcp: backport BBRv3 as bbr3 congestion control"
           git push origin HEAD:bbrv3-4.14
 
+      - name: Fix BBRv3 build helper
+        run: |
+          python3 - <<'PY'
+          p = 'include/net/tcp.h'
+          s = open(p).read()
+          if 'tcp_skb_tx_in_flight_is_suspicious' not in s:
+              anchor = 'void tcp_rate_check_app_limited(struct sock *sk);\n'
+              helper = '\n/* If a retransmit failed due to local qdisc congestion or other local issues,\n * then we may have called tcp_set_skb_tso_segs() to increase the number of\n * segments in the skb without increasing the tx.in_flight. In all other cases,\n * the tx.in_flight should be at least as big as the pcount of the sk_buff. We\n * do not have the state to know whether a retransmit failed due to local qdisc\n * congestion or other local issues, so to avoid spurious warnings we consider\n * that any skb marked lost may have suffered that fate.\n */\nstatic inline bool tcp_skb_tx_in_flight_is_suspicious(u32 skb_pcount,\n\t\t\t\t\t\t      u32 skb_sacked_flags,\n\t\t\t\t\t\t      u32 tx_in_flight)\n{\n\treturn (skb_pcount > tx_in_flight) && !(skb_sacked_flags & TCPCB_LOST);\n}\n'
+              assert anchor in s
+              s = s.replace(anchor, anchor + helper, 1)
+              open(p, 'w').write(s)
+              print('helper added')
+          else:
+              print('helper already present')
+          PY
+          if ! git diff --quiet include/net/tcp.h; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add include/net/tcp.h
+            git commit -m "net: tcp: add tcp_skb_tx_in_flight_is_suspicious helper"
+            git push origin HEAD:bbrv3-4.14
+          fi
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
