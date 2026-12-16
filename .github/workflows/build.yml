@@ -102,9 +102,66 @@ jobs:
             HOSTCC=clang HOSTCXX=clang++ HOSTAR=llvm-ar HOSTLD=ld.lld \
             LLVM=1 LLVM_IAS=1 CC="ccache clang"
 
+      - name: Package flashable zip (AnyKernel3)
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git /tmp/AnyKernel3
+          cd /tmp/AnyKernel3
+          rm -rf .git .github README.md
+          cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/Image" .
+          cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtbo.img" .
+          if [ -f "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtb.img" ]; then
+            cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtb.img" .
+          fi
+          cat > anykernel.sh <<'EOF'
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
+
+          ### AnyKernel setup
+          # global properties
+          properties() { '
+          kernel.string=BBRv3 kernel for vayu (Poco X3 Pro)
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=vayu
+          device.name2=
+          device.name3=
+          device.name4=
+          device.name5=
+          supported.versions=
+          supported.patchlevels=
+          supported.vendorpatchlevels=
+          '; } # end properties
+
+          ### AnyKernel install
+          ## boot files attributes
+          boot_attributes() {
+          set_perm_recursive 0 0 755 644 $RAMDISK/*;
+          set_perm_recursive 0 0 750 750 $RAMDISK/init* $RAMDISK/sbin;
+          } # end attributes
+
+          # boot shell variables
+          BLOCK=/dev/block/bootdevice/by-name/boot;
+          IS_SLOT_DEVICE=0;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          # import functions/variables and setup patching - see for reference (DO NOT REMOVE)
+          . tools/ak3-core.sh;
+
+          # boot install
+          dump_boot;
+          write_boot;
+          ## end boot install
+          EOF
+          zip -r9 "$GITHUB_WORKSPACE/out/vayu-bbrv3-AnyKernel3.zip" . -x "*.git*" "README.md" "*.md" "*placeholder*"
+          unzip -l "$GITHUB_WORKSPACE/out/vayu-bbrv3-AnyKernel3.zip" | head -40
+
       - name: Show outputs
         run: |
-          ls -lh out/arch/arm64/boot/Image out/arch/arm64/boot/dtbo.img out/arch/arm64/boot/dtb.img 2>/dev/null || true
+          ls -lh out/arch/arm64/boot/Image out/arch/arm64/boot/dtbo.img out/arch/arm64/boot/dtb.img out/vayu-bbrv3-AnyKernel3.zip 2>/dev/null || true
 
       - name: Upload kernel artifacts
         if: always()
@@ -115,4 +172,5 @@ jobs:
             out/arch/arm64/boot/Image
             out/arch/arm64/boot/dtbo.img
             out/arch/arm64/boot/dtb.img
+            out/vayu-bbrv3-AnyKernel3.zip
           if-no-files-found: warn
