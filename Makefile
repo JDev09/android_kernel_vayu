@@ -3,7 +3,7 @@ VERSION = 4
 PATCHLEVEL = 14
 SUBLEVEL = 357
 EXTRAVERSION = -openela
-NAME = Petit Gorille
+NAME = Winter
 
 # *DOCUMENTATION*
 # To see a list of typical targets execute "make help"
