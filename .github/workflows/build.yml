@@ -74,6 +74,388 @@ jobs:
             git push origin HEAD:bbrv3-4.14
           fi
 
+      - name: Integrate KernelSU Next
+        run: |
+          if [ -f drivers/kernelsu/core/init.c ] && grep -q "ksu_handle_sys_reboot" kernel/reboot.c; then
+            echo "KernelSU Next already integrated"
+            exit 0
+          fi
+          rm -rf /tmp/KernelSU-Next
+          git init -q /tmp/KernelSU-Next
+          git -C /tmp/KernelSU-Next remote add origin https://github.com/KernelSU-Next/KernelSU-Next.git
+          git -C /tmp/KernelSU-Next fetch -q --depth 1 origin e5f5ec998de88b9fc43c62cff8f7ae12d3f4800a
+          git -C /tmp/KernelSU-Next checkout -q FETCH_HEAD
+          rm -rf drivers/kernelsu
+          cp -r /tmp/KernelSU-Next/kernel drivers/kernelsu
+          python3 - <<'PY'
+          import os
+
+          ROOT = os.environ.get("KSU_ROOT", os.getcwd())
+          os.chdir(ROOT)
+
+
+          def read(p):
+              return open(p).read()
+
+
+          def write(p, s):
+              open(p, "w").write(s)
+
+
+          def replace_once(path, old, new):
+              s = read(path)
+              n = s.count(old)
+              assert n == 1, "%s: expected 1 match, got %d for %r" % (path, n, old[:80])
+              write(path, s.replace(old, new, 1))
+
+
+          def insert_before(path, anchor, text):
+              s = read(path)
+              n = s.count(anchor)
+              assert n == 1, "%s: anchor count %d for %r" % (path, n, anchor[:80])
+              write(path, s.replace(anchor, text + anchor, 1))
+
+
+          # drivers/Kconfig
+          p = "drivers/Kconfig"
+          s = read(p)
+          if "drivers/kernelsu/Kconfig" not in s:
+              i = s.rfind("endmenu")
+              assert i != -1
+              write(p, s[:i] + 'source "drivers/kernelsu/Kconfig"\n\n' + s[i:])
+
+          # drivers/Makefile
+          p = "drivers/Makefile"
+          s = read(p)
+          if "kernelsu/" not in s:
+              write(p, s.rstrip("\n") + "\nobj-$(CONFIG_KSU) += kernelsu/\n")
+
+          # defconfig
+          p = "arch/arm64/configs/vayu_defconfig"
+          s = read(p)
+          if "CONFIG_KSU=y" not in s:
+              write(
+                  p,
+                  s.rstrip("\n")
+                  + "\n\n#\n# KernelSU Next\n#\nCONFIG_KSU=y\nCONFIG_KSU_MANUAL_HOOK=y\n",
+              )
+
+          # Pin KSU Next version (legacy branch HEAD e5f5ec9, 3038 commits: 30000+3038+289)
+          p = "drivers/kernelsu/Kbuild"
+          s = read(p)
+          if "KSU_VERSION_OVERRIDE" not in s:
+              write(
+                  p,
+                  "KSU_VERSION_OVERRIDE := 33327\n"
+                  "KSU_VERSION_TAG_OVERRIDE := v3.4.0-legacy\n\n" + s,
+              )
+
+          # fs/exec.c
+          insert_before(
+              "fs/exec.c",
+              "static int do_execveat_common(int fd, struct filename *filename,\n",
+              """#ifdef CONFIG_KSU
+          extern bool ksu_execveat_hook __read_mostly;
+          extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv,
+          			       void *envp, int *flags);
+          extern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
+          					void *argv, void *envp, int *flags);
+          #endif
+          """,
+          )
+          replace_once(
+              "fs/exec.c",
+              "\treturn __do_execve_file(fd, filename, argv, envp, flags, NULL);\n",
+              """#ifdef CONFIG_KSU
+          	if (unlikely(ksu_execveat_hook))
+          		ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
+          	else
+          		ksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);
+          #endif
+          	return __do_execve_file(fd, filename, argv, envp, flags, NULL);
+          """,
+          )
+
+          # fs/open.c
+          insert_before(
+              "fs/open.c",
+              "SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)\n",
+              """#ifdef CONFIG_KSU
+          extern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode,
+          				int *flags);
+          #endif
+          """,
+          )
+          replace_once(
+              "fs/open.c",
+              """SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
+          {
+          	const struct cred *old_cred;
+          	struct cred *override_cred;
+          	struct path path;
+          	struct inode *inode;
+          	struct vfsmount *mnt;
+          	int res;
+          	unsigned int lookup_flags = LOOKUP_FOLLOW;
+          """,
+              """SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
+          {
+          	const struct cred *old_cred;
+          	struct cred *override_cred;
+          	struct path path;
+          	struct inode *inode;
+          	struct vfsmount *mnt;
+          	int res;
+          	unsigned int lookup_flags = LOOKUP_FOLLOW;
+
+          #ifdef CONFIG_KSU
+          	ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
+          #endif
+          """,
+          )
+
+          # fs/read_write.c: read() syscall hook for init.rc proxy
+          replace_once(
+              "fs/read_write.c",
+              """static inline void file_pos_write(struct file *file, loff_t pos)
+          {
+          	if ((file->f_mode & FMODE_STREAM) == 0)
+          		file->f_pos = pos;
+          }
+
+          SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
+          {
+          	struct fd f = fdget_pos(fd);
+          	ssize_t ret = -EBADF;
+          """,
+              """static inline void file_pos_write(struct file *file, loff_t pos)
+          {
+          	if ((file->f_mode & FMODE_STREAM) == 0)
+          		file->f_pos = pos;
+          }
+
+          #ifdef CONFIG_KSU
+          extern bool ksu_init_rc_hook __read_mostly;
+          extern void ksu_handle_sys_read(unsigned int fd);
+          #endif
+
+          SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
+          {
+          	struct fd f = fdget_pos(fd);
+          	ssize_t ret = -EBADF;
+
+          #ifdef CONFIG_KSU
+          	if (unlikely(ksu_init_rc_hook))
+          		ksu_handle_sys_read(fd);
+          #endif
+          """,
+          )
+
+          # fs/read_write.c: vfs_read() hook
+          replace_once(
+              "fs/read_write.c",
+              """ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
+          {
+          	ssize_t ret;
+
+          """,
+              """#ifdef CONFIG_KSU
+          extern bool ksu_vfs_read_hook __read_mostly;
+          extern int ksu_handle_vfs_read(struct file **file_ptr, char __user **buf_ptr,
+          			       size_t *count_ptr, loff_t **pos);
+          #endif
+          ssize_t vfs_read(struct file *file, char __user *buf, size_t count, loff_t *pos)
+          {
+          	ssize_t ret;
+
+          #ifdef CONFIG_KSU
+          	if (unlikely(ksu_vfs_read_hook))
+          		ksu_handle_vfs_read(&file, &buf, &count, &pos);
+          #endif
+          """,
+          )
+
+          # fs/stat.c
+          insert_before(
+              "fs/stat.c",
+              "#if !defined(__ARCH_WANT_STAT64) || defined(__ARCH_WANT_SYS_NEWFSTATAT)\n",
+              """#ifdef CONFIG_KSU
+          extern int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags);
+          extern void ksu_handle_newfstat_ret(unsigned int *fd, struct stat __user **statbuf_ptr);
+          #if defined(__ARCH_WANT_STAT64) || defined(__ARCH_WANT_COMPAT_STAT64)
+          extern void ksu_handle_fstat64_ret(unsigned long *fd, struct stat64 __user **statbuf_ptr);
+          #endif
+          #endif
+          """,
+          )
+          replace_once(
+              "fs/stat.c",
+              """SYSCALL_DEFINE4(newfstatat, int, dfd, const char __user *, filename,
+          		struct stat __user *, statbuf, int, flag)
+          {
+          	struct kstat stat;
+          	int error;
+
+          	error = vfs_fstatat(dfd, filename, &stat, flag);
+          """,
+              """SYSCALL_DEFINE4(newfstatat, int, dfd, const char __user *, filename,
+          		struct stat __user *, statbuf, int, flag)
+          {
+          	struct kstat stat;
+          	int error;
+
+          #ifdef CONFIG_KSU
+          	ksu_handle_stat(&dfd, &filename, &flag);
+          #endif
+
+          	error = vfs_fstatat(dfd, filename, &stat, flag);
+          """,
+          )
+          replace_once(
+              "fs/stat.c",
+              """SYSCALL_DEFINE2(newfstat, unsigned int, fd, struct stat __user *, statbuf)
+          {
+          	struct kstat stat;
+          	int error = vfs_fstat(fd, &stat);
+
+          	if (!error)
+          		error = cp_new_stat(&stat, statbuf);
+
+          	return error;
+          }
+          """,
+              """SYSCALL_DEFINE2(newfstat, unsigned int, fd, struct stat __user *, statbuf)
+          {
+          	struct kstat stat;
+          	int error = vfs_fstat(fd, &stat);
+
+          	if (!error)
+          		error = cp_new_stat(&stat, statbuf);
+
+          #ifdef CONFIG_KSU
+          	ksu_handle_newfstat_ret(&fd, &statbuf);
+          #endif
+
+          	return error;
+          }
+          """,
+          )
+          replace_once(
+              "fs/stat.c",
+              """SYSCALL_DEFINE2(fstat64, unsigned long, fd, struct stat64 __user *, statbuf)
+          {
+          	struct kstat stat;
+          	int error = vfs_fstat(fd, &stat);
+
+          	if (!error)
+          		error = cp_new_stat64(&stat, statbuf);
+
+          	return error;
+          }
+          """,
+              """SYSCALL_DEFINE2(fstat64, unsigned long, fd, struct stat64 __user *, statbuf)
+          {
+          	struct kstat stat;
+          	int error = vfs_fstat(fd, &stat);
+
+          	if (!error)
+          		error = cp_new_stat64(&stat, statbuf);
+
+          #ifdef CONFIG_KSU
+          	ksu_handle_fstat64_ret(&fd, &statbuf);
+          #endif
+
+          	return error;
+          }
+          """,
+          )
+          replace_once(
+              "fs/stat.c",
+              """SYSCALL_DEFINE4(fstatat64, int, dfd, const char __user *, filename,
+          		struct stat64 __user *, statbuf, int, flag)
+          {
+          	struct kstat stat;
+          	int error;
+
+          	error = vfs_fstatat(dfd, filename, &stat, flag);
+          """,
+              """SYSCALL_DEFINE4(fstatat64, int, dfd, const char __user *, filename,
+          		struct stat64 __user *, statbuf, int, flag)
+          {
+          	struct kstat stat;
+          	int error;
+
+          #ifdef CONFIG_KSU
+          	ksu_handle_stat(&dfd, &filename, &flag);
+          #endif
+
+          	error = vfs_fstatat(dfd, filename, &stat, flag);
+          """,
+          )
+
+          # kernel/reboot.c
+          insert_before(
+              "kernel/reboot.c",
+              "SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,\n",
+              """#ifdef CONFIG_KSU
+          extern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg);
+          #endif
+          """,
+          )
+          replace_once(
+              "kernel/reboot.c",
+              """	struct pid_namespace *pid_ns = task_active_pid_ns(current);
+          	char buffer[256];
+          	int ret = 0;
+
+          	/* We only trust the superuser with rebooting the system. */
+          """,
+              """	struct pid_namespace *pid_ns = task_active_pid_ns(current);
+          	char buffer[256];
+          	int ret = 0;
+
+          #ifdef CONFIG_KSU
+          	ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);
+          #endif
+
+          	/* We only trust the superuser with rebooting the system. */
+          """,
+          )
+
+          # drivers/input/input.c
+          replace_once(
+              "drivers/input/input.c",
+              """static void input_handle_event(struct input_dev *dev,
+          			       unsigned int type, unsigned int code, int value)
+          {
+          	int disposition = input_get_disposition(dev, type, code, &value);
+
+          """,
+              """#ifdef CONFIG_KSU
+          extern bool ksu_input_hook __read_mostly;
+          extern int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value);
+          #endif
+          static void input_handle_event(struct input_dev *dev,
+          			       unsigned int type, unsigned int code, int value)
+          {
+          	int disposition = input_get_disposition(dev, type, code, &value);
+
+          #ifdef CONFIG_KSU
+          	if (unlikely(ksu_input_hook))
+          		ksu_handle_input_handle_event(&type, &code, &value);
+          #endif
+
+          """,
+          )
+
+          print("KernelSU Next integration applied.")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "drivers: add KernelSU Next root with manual hooks"
+          git push origin HEAD:bbrv3-4.14
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -91,7 +473,7 @@ jobs:
           export KBUILD_BUILD_USER="github-actions"
           export KBUILD_BUILD_HOST="github.com"
           make -s O=out ARCH=arm64 vayu_defconfig
-          grep -E "CONFIG_TCP_CONG_BBR3|CONFIG_TCP_CONG_BBRPLUS|CONFIG_DEFAULT_TCP_CONG|CONFIG_TCP_CONG_BBR=" out/.config || true
+          grep -E "CONFIG_TCP_CONG_BBR3|CONFIG_TCP_CONG_BBRPLUS|CONFIG_DEFAULT_TCP_CONG|CONFIG_TCP_CONG_BBR=|CONFIG_KSU" out/.config || true
           make -j"$(nproc)" O=out ARCH=arm64 SUBARCH=arm64 DTC_EXT=dtc \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
@@ -119,7 +501,7 @@ jobs:
           ### AnyKernel setup
           # global properties
           properties() { '
-          kernel.string=BBRv3 kernel for vayu (Poco X3 Pro)
+          kernel.string=BBRv3 + KernelSU Next kernel for vayu (Poco X3 Pro)
           do.devicecheck=1
           do.modules=0
           do.systemless=0
