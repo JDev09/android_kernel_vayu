@@ -76,9 +76,11 @@ jobs:
 
       - name: Integrate KernelSU Next
         run: |
+          KSU_COMMIT=465490a26667ba4cf00b3be975a7e28e53978829
           if [ -f drivers/kernelsu/core/init.c ] && grep -q "ksu_handle_sys_reboot" kernel/reboot.c \
             && [ -f drivers/kernelsu/include/uapi/app_profile.h ] \
-            && grep -qx "export KSU_VERSION_OVERRIDE := 33327" drivers/Makefile \
+            && [ "$(cat drivers/kernelsu/.ksu-commit 2>/dev/null)" = "$KSU_COMMIT" ] \
+            && grep -qx "export KSU_VERSION_OVERRIDE := 33314" drivers/Makefile \
             && grep -qx "export KSU_VERSION_TAG_OVERRIDE := v3.4.0-legacy" drivers/Makefile; then
             echo "KernelSU Next already integrated (hooks, uapi headers, version pin)"
             exit 0
@@ -86,21 +88,21 @@ jobs:
           INTEGRATED=0
           if [ -f drivers/kernelsu/core/init.c ] && grep -q "ksu_handle_sys_reboot" kernel/reboot.c; then
             INTEGRATED=1
-            echo "KernelSU Next hooks already present; repairing uapi headers and version pin"
+            echo "KernelSU Next hooks already present; updating driver source, uapi headers and version pin"
           fi
           rm -rf /tmp/KernelSU-Next
           git init -q /tmp/KernelSU-Next
           git -C /tmp/KernelSU-Next remote add origin https://github.com/KernelSU-Next/KernelSU-Next.git
-          git -C /tmp/KernelSU-Next fetch -q --depth 1 origin e5f5ec998de88b9fc43c62cff8f7ae12d3f4800a
+          git -C /tmp/KernelSU-Next fetch -q --depth 1 origin "$KSU_COMMIT"
           git -C /tmp/KernelSU-Next checkout -q FETCH_HEAD
-          if [ "$INTEGRATED" = 0 ]; then
-            rm -rf drivers/kernelsu
-            cp -r /tmp/KernelSU-Next/kernel drivers/kernelsu
-          fi
+          # Always replace the driver source with the pinned legacy commit (UAPI 5).
+          rm -rf drivers/kernelsu
+          cp -r /tmp/KernelSU-Next/kernel drivers/kernelsu
           # kernel/include/uapi is a symlink to ../../uapi; copy the real headers
           rm -rf drivers/kernelsu/include/uapi
           mkdir -p drivers/kernelsu/include/uapi
           cp -f /tmp/KernelSU-Next/uapi/*.h drivers/kernelsu/include/uapi/
+          echo "$KSU_COMMIT" > drivers/kernelsu/.ksu-commit
           test -f drivers/kernelsu/include/uapi/app_profile.h
           if [ "$INTEGRATED" = 0 ]; then
           python3 - <<'PY'
@@ -457,7 +459,7 @@ jobs:
           print("KernelSU Next integration applied.")
           PY
           fi
-          # Pin KSU Next version (legacy branch HEAD e5f5ec9, 3038 commits: 30000+3038+289).
+          # Pin KSU Next version (legacy commit 465490a2, UAPI 5: 30000+3025+289=33314).
           # Kbuild reads these variables from the environment, so export them from drivers/Makefile.
           python3 - <<'PY'
           p = "drivers/Makefile"
@@ -468,19 +470,19 @@ jobs:
               and not l.startswith("export KSU_VERSION_TAG_OVERRIDE")
           ]
           s = "\n".join(lines).rstrip("\n") + "\n"
-          s += "export KSU_VERSION_OVERRIDE := 33327\n"
+          s += "export KSU_VERSION_OVERRIDE := 33314\n"
           s += "export KSU_VERSION_TAG_OVERRIDE := v3.4.0-legacy\n"
           open(p, "w").write(s)
           PY
-          grep -qx "export KSU_VERSION_OVERRIDE := 33327" drivers/Makefile
+          grep -qx "export KSU_VERSION_OVERRIDE := 33314" drivers/Makefile
           grep -qx "export KSU_VERSION_TAG_OVERRIDE := v3.4.0-legacy" drivers/Makefile
           test -f drivers/kernelsu/include/uapi/app_profile.h
-          echo "KernelSU Next uapi headers and version pin verified: 33327 / v3.4.0-legacy"
+          echo "KernelSU Next uapi headers and version pin verified: 33314 / v3.4.0-legacy"
           if [ -n "$(git status --porcelain)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add -A
-            git commit -m "drivers: add KernelSU Next root with manual hooks"
+            git commit -m "drivers: pin KernelSU Next legacy 465490a2 (UAPI 5, 33314)"
             git push origin HEAD:bbrv3-4.14
           fi
 
