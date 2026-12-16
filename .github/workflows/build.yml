@@ -44,6 +44,20 @@ jobs:
           grep -n "DEFAULT_BBR3\|DEFAULT_TCP_CONG" arch/arm64/configs/vayu_defconfig || true
           grep -n "default DEFAULT_BBR3\|default \"bbr3\" if" net/ipv4/Kconfig || true
 
+      - name: Patch perf settings (HZ 300, deadline, autogroup, drop debug)
+        run: |
+          sed -i 's/^CONFIG_HZ_100=y/# CONFIG_HZ_100 is not set/' arch/arm64/configs/vayu_defconfig
+          sed -i 's/^# CONFIG_HZ_300 is not set/CONFIG_HZ_300=y/' arch/arm64/configs/vayu_defconfig
+          sed -i 's/^CONFIG_HZ=100/CONFIG_HZ=300/' arch/arm64/configs/vayu_defconfig
+          sed -i 's/^# CONFIG_DEFAULT_DEADLINE is not set/CONFIG_DEFAULT_DEADLINE=y/' arch/arm64/configs/vayu_defconfig
+          sed -i 's/^CONFIG_DEFAULT_CFQ=y/# CONFIG_DEFAULT_CFQ is not set/' arch/arm64/configs/vayu_defconfig
+          sed -i 's/^CONFIG_DEFAULT_IOSCHED="cfq"/CONFIG_DEFAULT_IOSCHED="deadline"/' arch/arm64/configs/vayu_defconfig
+          sed -i 's/^# CONFIG_SCHED_AUTOGROUP is not set/CONFIG_SCHED_AUTOGROUP=y/' arch/arm64/configs/vayu_defconfig
+          sed -i 's/^CONFIG_DEBUG_INFO=y/# CONFIG_DEBUG_INFO is not set/' arch/arm64/configs/vayu_defconfig
+          sed -i 's/^CONFIG_SCHED_DEBUG=y/# CONFIG_SCHED_DEBUG is not set/' arch/arm64/configs/vayu_defconfig
+          sed -i 's/^CONFIG_KALLSYMS_ALL=y/# CONFIG_KALLSYMS_ALL is not set/' arch/arm64/configs/vayu_defconfig
+          grep -E "CONFIG_HZ=|CONFIG_DEFAULT_IOSCHED=|CONFIG_SCHED_AUTOGROUP=|CONFIG_DEBUG_INFO=|CONFIG_SCHED_DEBUG=|CONFIG_KALLSYMS_ALL=" arch/arm64/configs/vayu_defconfig || true
+
       - name: Build kernel
         run: |
           export PATH="$HOME/clang/bin:$PATH"
