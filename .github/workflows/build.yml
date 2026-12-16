@@ -15,15 +15,13 @@ jobs:
     timeout-minutes: 180
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-          token: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git clone --depth=1 --quiet --branch bbrv3-4.14 "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/JDev09/android_kernel_vayu.git" .
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y bc bison flex libssl-dev libelf-dev zip unzip ccache gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi device-tree-compiler python3 lz4
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bc bison flex libssl-dev libelf-dev zip unzip ccache gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi device-tree-compiler python3 lz4
 
       - name: Install zstd
         run: sudo apt-get install -y zstd
