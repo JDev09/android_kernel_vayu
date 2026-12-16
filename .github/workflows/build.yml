@@ -21,10 +21,10 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq bc bison flex libssl-dev libelf-dev zip unzip ccache gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi device-tree-compiler python3 lz4
+          sudo apt-get install -y -qq bc bison flex libssl-dev libelf-dev zip unzip ccache gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi device-tree-compiler python3 lz4 > /dev/null 2>&1
 
       - name: Install zstd
-        run: sudo apt-get install -y zstd
+        run: sudo apt-get install -y zstd > /dev/null 2>&1
 
       - name: Download Neutron Clang 24.0
         run: |
@@ -41,8 +41,8 @@ jobs:
           sed -i 's/        default "bbrplus" if DEFAULT_BBRPLUS/        default "bbrplus" if DEFAULT_BBRPLUS\n\tdefault "bbr3" if DEFAULT_BBR3/' net/ipv4/Kconfig
           sed -i 's/^CONFIG_DEFAULT_BBRPLUS=y/CONFIG_DEFAULT_BBR3=y/' arch/arm64/configs/vayu_defconfig
           sed -i 's/^CONFIG_DEFAULT_TCP_CONG="bbrplus"/CONFIG_DEFAULT_TCP_CONG="bbr3"/' arch/arm64/configs/vayu_defconfig
-          grep -n "DEFAULT_BBR3\DEFAULT_TCP_CONG" arch/arm64/configs/vayu_defconfig
-          grep -n "default DEFAULT_BBR3\\default \"bbr3\" if" net/ipv4/Kconfig
+          grep -n "DEFAULT_BBR3\|DEFAULT_TCP_CONG" arch/arm64/configs/vayu_defconfig || true
+          grep -n "default DEFAULT_BBR3\|default \"bbr3\" if" net/ipv4/Kconfig || true
 
       - name: Build kernel
         run: |
@@ -76,9 +76,9 @@ jobs:
           cd /tmp/AnyKernel3
           rm -rf .git .github README.md
           cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/Image" . || { echo "NO IMAGE"; exit 1; }
-          [ -f "$GITHUB_WORKSPACE/out/arm64/boot/dtbo.img" ] && cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtbo.img" . || true
+          [ -f "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtbo.img" ] && cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtbo.img" . || true
           [ -f "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtb.img" ] && cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtb.img" . || true
-          cat > anyKernel.sh <<'EOF'
+          cat > anykernel.sh <<'EOF'
           ### AnyKernel3 Ramdisk Mod Script
           properties() { '
           kernel.string=Winter Kernel (BBRv3 + KernelSU Next) for vayu (Poco X3 Pro)
@@ -89,10 +89,10 @@ jobs:
           do.cleanuponabort=0
           device.name1=vayu
           '; }
-          BLOCK?/dev/block/bootdevice/by-name/boot;
+          BLOCK=/dev/block/bootdevice/by-name/boot;
           IS_SLOT_DEVICE=0;
-          RAMEISK_COMPRESSION=auto;
-          PATCH_VCMETA_FLAG=auto;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
           . tools/ak3-core.sh;
           dump_boot;
           write_boot;
@@ -108,5 +108,5 @@ jobs:
             out/arch/arm64/boot/Image
             out/arch/arm64/boot/dtbo.img
             out/arch/arm64/boot/dtb.img
-            out/vayu-Winter-AnyKernel3.zip"
+            out/vayu-Winter-AnyKernel3.zip
           if-no-files-found: warn
