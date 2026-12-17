@@ -280,6 +280,8 @@ struct tcp_sock {
  */
 	struct tcp_options_received rx_opt;
 
+	u8 tlp_orig_data_app_limited:1; /* app-limited before TLP rtx? */
+
 /*
  *	Slow start and congestion control (see also Nagle, and Karn & Partridge)
  */
@@ -405,6 +407,8 @@ struct tcp_sock {
 	 */
 	struct request_sock __rcu *fastopen_rsk;
 	struct saved_syn *saved_syn;
+
+	u32	plb_rehash;	/* PLB triggered rehash attempts */
 };
 
 enum tsq_enum {

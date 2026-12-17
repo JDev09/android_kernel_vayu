@@ -1,4 +1,4 @@
-name: Build vayu kernel with BBRv3
+name: Build vayu kernel with KernelSU Next
 
 on:
   workflow_dispatch:
@@ -29,62 +29,6 @@ jobs:
           BRANCH=automation/bbrv3-kernelsu
           git fetch origin refs/heads/bbrv3-4.14:refs/remotes/origin/bbrv3-4.14
           git checkout -B "$BRANCH" origin/bbrv3-4.14
-
-      - name: Apply BBRv3 port
-        run: |
-          if [ "$GITHUB_REF" != "refs/heads/bbrv3-4.14" ]; then
-            echo "::error::This workflow must run against bbrv3-4.14 (got $GITHUB_REF)"
-            exit 1
-          fi
-          if [ -f net/ipv4/tcp_bbr3.c ]; then
-            echo "BBRv3 port already in tree"
-            exit 0
-          fi
-          curl -fsSL "https://raw.githubusercontent.com/zesakain/4.19-android-bbr3/382bfff9818951178d272a99225aecb13239a537/net/ipv4/tcp_bbr.c" -o /tmp/ref_bbr.c
-          python3 - <<'PY'
-          s = open('/tmp/ref_bbr.c').read()
-          replacements = [
-              ('#include <trace/events/tcp.h>\n', ''),
-              ('#include "tcp_dctcp.h"\n', '#include "tcp_dctcp.h"\n\n/* Fallback for features missing in 4.14 */\n#ifndef GSO_LEGACY_MAX_SIZE\n#define GSO_LEGACY_MAX_SIZE 65536\n#endif\n'),
-              ('sock_net(sk)->ipv4.sysctl_tcp_min_tso_segs', 'sysctl_tcp_min_tso_segs'),
-              ('now_ns = tp->tcp_clock_cache;', 'now_ns = (u64)tp->tcp_mstamp * NSEC_PER_USEC;'),
-              ('\ttp->fast_ack_mode = bbr_fast_ack_mode ? 1 : 0;\n', ''),
-              ('rs.lost = tp->lost - scb->tx.lost;', 'rs.lost = (tp->lost - scb->tx.lost) & 0x7ff;'),
-              ('/* Wrapper to fix the incompatible function pointer type for cong_control in Kernel 4.19 */', '/* 4.14 cong_control() has a two-argument signature */'),
-              ('static struct tcp_congestion_ops tcp_bbr_cong_ops __read_mostly = {', 'static struct tcp_congestion_ops tcp_bbr3_cong_ops __read_mostly = {'),
-              ('&tcp_bbr_cong_ops', '&tcp_bbr3_cong_ops'),
-              ('.name\t\t= "bbr",', '.name\t\t= "bbr3",'),
-              ('MODULE_DESCRIPTION("TCP BBR (Bottleneck Bandwidth and RTT)");', 'MODULE_DESCRIPTION("TCP BBRv3 (Bottleneck Bandwidth and RTT)");'),
-          ]
-          for old, new in replacements:
-              count = s.count(old)
-              if count != 1:
-                  raise SystemExit("Expected exactly one occurrence of %r, found %d" % (old, count))
-              s = s.replace(old, new, 1)
-          for required in ('tcp_bbr3_cong_ops', '.name\t\t= "bbr3",'):
-              if required not in s:
-                  raise SystemExit("BBRv3 conversion did not produce required text: %r" % required)
-          open('net/ipv4/tcp_bbr3.c', 'w').write(s)
-          PY
-          curl -fsSL "https://tmpfiles.org/dl/1797400751.5a3dce57c7daa084/wWAN2kMWUePh/rest.patch" -o /tmp/rest.patch
-          echo "12b5d672cf8b1874f98429fccb9705d36bea8d9301d5c861113692de1f2b16f1  /tmp/rest.patch" | sha256sum -c -
-          git apply --whitespace=nowarn /tmp/rest.patch
-
-      - name: Fix BBRv3 build helper
-        run: |
-          python3 - <<'PY'
-          p = 'include/net/tcp.h'
-          s = open(p).read()
-          if 'tcp_skb_tx_in_flight_is_suspicious' not in s:
-              anchor = 'void tcp_rate_check_app_limited(struct sock *sk);\n'
-              helper = '\n/* If a retransmit failed due to local qdisc congestion or other local issues,\n * then we may have called tcp_set_skb_tso_segs() to increase the number of\n * segments in the skb without increasing the tx.in_flight. In all other cases,\n * the tx.in_flight should be at least as big as the pcount of the sk_buff. We\n * do not have the state to know whether a retransmit failed due to local qdisc\n * congestion or other local issues, so to avoid spurious warnings we consider\n * that any skb marked lost may have suffered that fate.\n */\nstatic inline bool tcp_skb_tx_in_flight_is_suspicious(u32 skb_pcount,\n\t\t\t\t\t\t      u32 skb_sacked_flags,\n\t\t\t\t\t\t      u32 tx_in_flight)\n{\n\treturn (skb_pcount > tx_in_flight) && !(skb_sacked_flags & TCPCB_LOST);\n}\n'
-              assert anchor in s
-              s = s.replace(anchor, anchor + helper, 1)
-              open(p, 'w').write(s)
-              print('helper added')
-          else:
-              print('helper already present')
-          PY
 
       - name: Integrate KernelSU Next
         run: |
@@ -491,7 +435,7 @@ jobs:
           test -f drivers/kernelsu/include/uapi/app_profile.h
           echo "KernelSU Next uapi headers and version pin verified: 33314 / v3.4.0-legacy"
 
-      - name: Publish integration pull request
+      - name: Publish KernelSU Next integration pull request
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -501,7 +445,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "Build: integrate BBRv3 and KernelSU Next"
+            git commit -m "Build: integrate KernelSU Next"
           fi
           if git diff --quiet "origin/$BASE...HEAD"; then
             echo "No integration changes to publish"
@@ -518,8 +462,8 @@ jobs:
             gh pr create \
               --head "$BRANCH" \
               --base "$BASE" \
-              --title "Build: integrate BBRv3 and KernelSU Next" \
-              --body "Automated integration of the pinned BBRv3 port and KernelSU Next sources. This workflow builds the proposed branch before publishing its kernel artifacts."
+              --title "Build: integrate KernelSU Next" \
+              --body "Automated integration of the pinned KernelSU Next sources for vayu. The workflow builds the kernel and packages flashable artifacts."
           else
             echo "An open integration pull request already exists"
           fi
@@ -543,7 +487,7 @@ jobs:
           make -s O=out ARCH=arm64 vayu_defconfig
           grep -E "CONFIG_TCP_CONG_BBR3|CONFIG_TCP_CONG_BBRPLUS|CONFIG_DEFAULT_TCP_CONG|CONFIG_TCP_CONG_BBR=|CONFIG_KSU" out/.config
           if ! grep -qx "CONFIG_TCP_CONG_BBR3=y" out/.config; then
-            echo "::error::BBRv3 is not enabled in the generated kernel configuration"
+            echo "::error::The required congestion-control option is not enabled in the generated kernel configuration"
             exit 1
           fi
           make -j"$(nproc)" O=out ARCH=arm64 SUBARCH=arm64 DTC_EXT=dtc \
@@ -575,7 +519,7 @@ jobs:
           ### AnyKernel setup
           # global properties
           properties() { '
-          kernel.string=BBRv3 + KernelSU Next kernel for vayu (Poco X3 Pro)
+          kernel.string=KernelSU Next kernel for vayu (Poco X3 Pro)
           do.devicecheck=1
           do.modules=0
           do.systemless=0
@@ -612,21 +556,21 @@ jobs:
           write_boot;
           ## end boot install
           EOF
-          zip -r9 "$GITHUB_WORKSPACE/out/vayu-bbrv3-AnyKernel3.zip" . -x "*.git*" "README.md" "*.md" "*placeholder*"
-          unzip -l "$GITHUB_WORKSPACE/out/vayu-bbrv3-AnyKernel3.zip" | head -40
+          zip -r9 "$GITHUB_WORKSPACE/out/vayu-kernelsu-next-AnyKernel3.zip" . -x "*.git*" "README.md" "*.md" "*placeholder*"
+          unzip -l "$GITHUB_WORKSPACE/out/vayu-kernelsu-next-AnyKernel3.zip" | head -40
 
       - name: Show outputs
         run: |
-          ls -lh out/arch/arm64/boot/Image out/arch/arm64/boot/dtbo.img out/arch/arm64/boot/dtb.img out/vayu-bbrv3-AnyKernel3.zip 2>/dev/null || true
+          ls -lh out/arch/arm64/boot/Image out/arch/arm64/boot/dtbo.img out/arch/arm64/boot/dtb.img out/vayu-kernelsu-next-AnyKernel3.zip 2>/dev/null || true
 
       - name: Upload kernel artifacts
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: vayu-bbrv3-kernel
+          name: vayu-kernelsu-next-kernel
           path: |
             out/arch/arm64/boot/Image
             out/arch/arm64/boot/dtbo.img
             out/arch/arm64/boot/dtb.img
-            out/vayu-bbrv3-AnyKernel3.zip
+            out/vayu-kernelsu-next-AnyKernel3.zip
           if-no-files-found: warn

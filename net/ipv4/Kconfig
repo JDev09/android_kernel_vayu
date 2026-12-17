@@ -694,6 +694,16 @@ config TCP_CONG_BBRPLUS
         Originally introduced by dog250 & cx9208.
         Same as BBR, requires the fq ("Fair Queue") pacing packet scheduler.
 
+config TCP_CONG_BBR3
+	tristate "BBRv3 TCP"
+	default n
+	---help---
+
+	BBRv3 (Bottleneck Bandwidth and RTT, version 3) is Google's model-based
+	TCP congestion control. It uses explicit models of bottleneck bandwidth,
+	round-trip propagation delay, packet loss and ECN marks to keep queues
+	and loss low while bounding coexistence with Reno and CUBIC.
+
 choice
 	prompt "Default TCP congestion control"
 	default DEFAULT_BBRPLUS
@@ -733,6 +743,9 @@ choice
 
         config DEFAULT_BBRPLUS
                 bool "BBRPLUS" if TCP_CONG_BBRPLUS=y
+
+	config DEFAULT_BBR3
+		bool "BBRv3" if TCP_CONG_BBR3=y
 
 	config DEFAULT_RENO
 		bool "Reno"
