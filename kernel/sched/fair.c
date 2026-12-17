@@ -3837,6 +3837,17 @@ util_est_dequeue(struct cfs_rq *cfs_rq, struct task_struct *p, bool task_sleep)
 	 */
 	ue.enqueued = (task_util(p) | UTIL_AVG_UNCHANGED);
 	last_ewma_diff = ue.enqueued - ue.ewma;
+
+	/*
+	 * Reset the EWMA on utilization increases so schedutil sees the full
+	 * ramp-up immediately instead of waiting for the slow EWMA to catch up.
+	 */
+	if (sched_feat(UTIL_EST_FASTUP) && ue.ewma < task_util(p)) {
+		ue.ewma = task_util(p);
+		last_ewma_diff = ue.enqueued - ue.ewma;
+		goto done;
+	}
+
 	if (within_margin(last_ewma_diff, (SCHED_CAPACITY_SCALE / 100)))
 		return;
 
@@ -3860,6 +3871,7 @@ util_est_dequeue(struct cfs_rq *cfs_rq, struct task_struct *p, bool task_sleep)
 	ue.ewma <<= UTIL_EST_WEIGHT_SHIFT;
 	ue.ewma  += last_ewma_diff;
 	ue.ewma >>= UTIL_EST_WEIGHT_SHIFT;
+done:
 	WRITE_ONCE(p->se.avg.util_est, ue);
 
 	trace_sched_util_est_task(p, &p->se.avg);
