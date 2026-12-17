@@ -6,22 +6,36 @@ on:
     branches:
       - bbrv3-4.14
 
-permissions:
-  contents: write
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 180
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: bbrv3-4.14
           fetch-depth: 1
-          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare integration branch
+        run: |
+          BRANCH=automation/bbrv3-kernelsu
+          git fetch origin refs/heads/bbrv3-4.14:refs/remotes/origin/bbrv3-4.14
+          git checkout -B "$BRANCH" origin/bbrv3-4.14
 
       - name: Apply BBRv3 port
         run: |
+          if [ "$GITHUB_REF" != "refs/heads/bbrv3-4.14" ]; then
+            echo "::error::This workflow must run against bbrv3-4.14 (got $GITHUB_REF)"
+            exit 1
+          fi
           if [ -f net/ipv4/tcp_bbr3.c ]; then
             echo "BBRv3 port already in tree"
             exit 0
@@ -29,27 +43,32 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/zesakain/4.19-android-bbr3/382bfff9818951178d272a99225aecb13239a537/net/ipv4/tcp_bbr.c" -o /tmp/ref_bbr.c
           python3 - <<'PY'
           s = open('/tmp/ref_bbr.c').read()
-          s = s.replace('#include <trace/events/tcp.h>\n', '')
-          s = s.replace('#include "tcp_dctcp.h"\n', '#include "tcp_dctcp.h"\n\n/* Fallback for features missing in 4.14 */\n#ifndef GSO_LEGACY_MAX_SIZE\n#define GSO_LEGACY_MAX_SIZE 65536\n#endif\n', 1)
-          s = s.replace('sock_net(sk)->ipv4.sysctl_tcp_min_tso_segs', 'sysctl_tcp_min_tso_segs')
-          s = s.replace('now_ns = tp->tcp_clock_cache;', 'now_ns = (u64)tp->tcp_mstamp * NSEC_PER_USEC;')
-          s = s.replace('\ttp->fast_ack_mode = bbr_fast_ack_mode ? 1 : 0;\n', '')
-          s = s.replace('rs.lost = tp->lost - scb->tx.lost;', 'rs.lost = (tp->lost - scb->tx.lost) & 0x7ff;')
-          s = s.replace('/* Wrapper to fix the incompatible function pointer type for cong_control in Kernel 4.19 */', '/* 4.14 cong_control() has a two-argument signature */')
-          s = s.replace('static struct tcp_congestion_ops tcp_bbr_cong_ops __read_mostly = {', 'static struct tcp_congestion_ops tcp_bbr3_cong_ops __read_mostly = {')
-          s = s.replace('&tcp_bbr_cong_ops', '&tcp_bbr3_cong_ops')
-          s = s.replace('.name\t\t= "bbr",', '.name\t\t= "bbr3",')
-          s = s.replace('MODULE_DESCRIPTION("TCP BBR (Bottleneck Bandwidth and RTT)");', 'MODULE_DESCRIPTION("TCP BBRv3 (Bottleneck Bandwidth and RTT)");')
+          replacements = [
+              ('#include <trace/events/tcp.h>\n', ''),
+              ('#include "tcp_dctcp.h"\n', '#include "tcp_dctcp.h"\n\n/* Fallback for features missing in 4.14 */\n#ifndef GSO_LEGACY_MAX_SIZE\n#define GSO_LEGACY_MAX_SIZE 65536\n#endif\n'),
+              ('sock_net(sk)->ipv4.sysctl_tcp_min_tso_segs', 'sysctl_tcp_min_tso_segs'),
+              ('now_ns = tp->tcp_clock_cache;', 'now_ns = (u64)tp->tcp_mstamp * NSEC_PER_USEC;'),
+              ('\ttp->fast_ack_mode = bbr_fast_ack_mode ? 1 : 0;\n', ''),
+              ('rs.lost = tp->lost - scb->tx.lost;', 'rs.lost = (tp->lost - scb->tx.lost) & 0x7ff;'),
+              ('/* Wrapper to fix the incompatible function pointer type for cong_control in Kernel 4.19 */', '/* 4.14 cong_control() has a two-argument signature */'),
+              ('static struct tcp_congestion_ops tcp_bbr_cong_ops __read_mostly = {', 'static struct tcp_congestion_ops tcp_bbr3_cong_ops __read_mostly = {'),
+              ('&tcp_bbr_cong_ops', '&tcp_bbr3_cong_ops'),
+              ('.name\t\t= "bbr",', '.name\t\t= "bbr3",'),
+              ('MODULE_DESCRIPTION("TCP BBR (Bottleneck Bandwidth and RTT)");', 'MODULE_DESCRIPTION("TCP BBRv3 (Bottleneck Bandwidth and RTT)");'),
+          ]
+          for old, new in replacements:
+              count = s.count(old)
+              if count != 1:
+                  raise SystemExit("Expected exactly one occurrence of %r, found %d" % (old, count))
+              s = s.replace(old, new, 1)
+          for required in ('tcp_bbr3_cong_ops', '.name\t\t= "bbr3",'):
+              if required not in s:
+                  raise SystemExit("BBRv3 conversion did not produce required text: %r" % required)
           open('net/ipv4/tcp_bbr3.c', 'w').write(s)
           PY
           curl -fsSL "https://tmpfiles.org/dl/1797400751.5a3dce57c7daa084/wWAN2kMWUePh/rest.patch" -o /tmp/rest.patch
           echo "12b5d672cf8b1874f98429fccb9705d36bea8d9301d5c861113692de1f2b16f1  /tmp/rest.patch" | sha256sum -c -
           git apply --whitespace=nowarn /tmp/rest.patch
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "net: tcp: backport BBRv3 as bbr3 congestion control"
-          git push origin HEAD:bbrv3-4.14
 
       - name: Fix BBRv3 build helper
         run: |
@@ -66,13 +85,6 @@ jobs:
           else:
               print('helper already present')
           PY
-          if ! git diff --quiet include/net/tcp.h; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add include/net/tcp.h
-            git commit -m "net: tcp: add tcp_skb_tx_in_flight_is_suspicious helper"
-            git push origin HEAD:bbrv3-4.14
-          fi
 
       - name: Integrate KernelSU Next
         run: |
@@ -478,12 +490,38 @@ jobs:
           grep -qx "export KSU_VERSION_TAG_OVERRIDE := v3.4.0-legacy" drivers/Makefile
           test -f drivers/kernelsu/include/uapi/app_profile.h
           echo "KernelSU Next uapi headers and version pin verified: 33314 / v3.4.0-legacy"
-          if [ -n "$(git status --porcelain)" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -A
-            git commit -m "drivers: pin KernelSU Next legacy 465490a2 (UAPI 5, 33314)"
-            git push origin HEAD:bbrv3-4.14
+
+      - name: Publish integration pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BRANCH=automation/bbrv3-kernelsu
+          BASE=bbrv3-4.14
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Build: integrate BBRv3 and KernelSU Next"
+          fi
+          if git diff --quiet "origin/$BASE...HEAD"; then
+            echo "No integration changes to publish"
+            exit 0
+          fi
+          REMOTE_REF="refs/heads/$BRANCH"
+          REMOTE_SHA="$(git ls-remote origin "$REMOTE_REF" | awk 'NR == 1 { print $1 }')"
+          if [ -n "$REMOTE_SHA" ]; then
+            git push --force-with-lease="$REMOTE_REF:$REMOTE_SHA" origin "HEAD:$REMOTE_REF"
+          else
+            git push origin "HEAD:$REMOTE_REF"
+          fi
+          if [ -z "$(gh pr list --head "$GITHUB_REPOSITORY_OWNER:$BRANCH" --base "$BASE" --state open --json number --jq '.[0].number // empty')" ]; then
+            gh pr create \
+              --head "$BRANCH" \
+              --base "$BASE" \
+              --title "Build: integrate BBRv3 and KernelSU Next" \
+              --body "Automated integration of the pinned BBRv3 port and KernelSU Next sources. This workflow builds the proposed branch before publishing its kernel artifacts."
+          else
+            echo "An open integration pull request already exists"
           fi
 
       - name: Install build dependencies
@@ -503,7 +541,11 @@ jobs:
           export KBUILD_BUILD_USER="github-actions"
           export KBUILD_BUILD_HOST="github.com"
           make -s O=out ARCH=arm64 vayu_defconfig
-          grep -E "CONFIG_TCP_CONG_BBR3|CONFIG_TCP_CONG_BBRPLUS|CONFIG_DEFAULT_TCP_CONG|CONFIG_TCP_CONG_BBR=|CONFIG_KSU" out/.config || true
+          grep -E "CONFIG_TCP_CONG_BBR3|CONFIG_TCP_CONG_BBRPLUS|CONFIG_DEFAULT_TCP_CONG|CONFIG_TCP_CONG_BBR=|CONFIG_KSU" out/.config
+          if ! grep -qx "CONFIG_TCP_CONG_BBR3=y" out/.config; then
+            echo "::error::BBRv3 is not enabled in the generated kernel configuration"
+            exit 1
+          fi
           make -j"$(nproc)" O=out ARCH=arm64 SUBARCH=arm64 DTC_EXT=dtc \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
@@ -516,6 +558,8 @@ jobs:
 
       - name: Package flashable zip (AnyKernel3)
         run: |
+          test -s "$GITHUB_WORKSPACE/out/arch/arm64/boot/Image"
+          test -s "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtbo.img"
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git /tmp/AnyKernel3
           cd /tmp/AnyKernel3
           rm -rf .git .github README.md
@@ -576,7 +620,7 @@ jobs:
           ls -lh out/arch/arm64/boot/Image out/arch/arm64/boot/dtbo.img out/arch/arm64/boot/dtb.img out/vayu-bbrv3-AnyKernel3.zip 2>/dev/null || true
 
       - name: Upload kernel artifacts
-        if: always()
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: vayu-bbrv3-kernel
