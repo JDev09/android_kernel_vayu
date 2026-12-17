@@ -1748,6 +1748,21 @@ void cpufreq_resume(void)
 }
 
 /**
+ * cpufreq_driver_test_flags - Test cpufreq driver's flags against given ones.
+ * @flags: Flags to test against the current cpufreq driver's flags.
+ *
+ * Return true if any of @flags is set, false if no driver is loaded.
+ */
+bool cpufreq_driver_test_flags(u8 flags)
+{
+	if (cpufreq_driver)
+		return !!(cpufreq_driver->flags & flags);
+
+	return false;
+}
+EXPORT_SYMBOL_GPL(cpufreq_driver_test_flags);
+
+/**
  *	cpufreq_get_current_driver - return current driver's name
  *
  *	Return the name string of the currently loaded cpufreq driver

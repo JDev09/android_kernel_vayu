@@ -377,6 +377,13 @@ struct cpufreq_driver {
  */
 #define CPUFREQ_NO_AUTO_DYNAMIC_SWITCHING (1 << 6)
 
+/*
+ * Set by drivers that need to update internal upper and lower boundaries along
+ * with the target frequency. The core and governors should then re-evaluate
+ * the frequency even when only the policy min/max changed.
+ */
+#define CPUFREQ_NEED_UPDATE_LIMITS (1 << 7)
+
 int cpufreq_register_driver(struct cpufreq_driver *driver_data);
 int cpufreq_unregister_driver(struct cpufreq_driver *driver_data);
 
@@ -410,9 +417,11 @@ cpufreq_verify_within_cpu_limits(struct cpufreq_policy *policy)
 void cpufreq_suspend(void);
 void cpufreq_resume(void);
 int cpufreq_generic_suspend(struct cpufreq_policy *policy);
+bool cpufreq_driver_test_flags(u8 flags);
 #else
 static inline void cpufreq_suspend(void) {}
 static inline void cpufreq_resume(void) {}
+static inline bool cpufreq_driver_test_flags(u8 flags) { return false; }
 #endif
 
 /*********************************************************************
