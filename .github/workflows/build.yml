@@ -16,7 +16,7 @@ jobs:
     steps:
       - name: Checkout
         run: |
-          git clone --depth=1 --quiet --branch bbrv3-4.14 "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/JDev09/android_kernel_vayu.git" .
+          git clone --depth=1 --quiet --branch 4.14_KSU "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/JDev09/android_kernel_vayu.git" .
 
       - name: Install build dependencies
         run: |
