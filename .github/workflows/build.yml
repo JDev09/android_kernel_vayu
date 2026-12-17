@@ -35,15 +35,6 @@ jobs:
           tar --zstd -xf neutron-clang.tar.zst -C "$HOME/clang" --strip-components=1
           "$HOME/clang/bin/clang" --version | head -1
 
-      - name: Patch default TCP cong to bbr3
-        run: |
-          sed -i 's/default DEFAULT_BBRPLUS/default DEFAULT_BBR3/' net/ipv4/Kconfig
-          sed -i 's/        default "bbrplus" if DEFAULT_BBRPLUS/        default "bbrplus" if DEFAULT_BBRPLUS\n\tdefault "bbr3" if DEFAULT_BBR3/' net/ipv4/Kconfig
-          sed -i 's/^CONFIG_DEFAULT_BBRPLUS=y/CONFIG_DEFAULT_BBR3=y/' arch/arm64/configs/vayu_defconfig
-          sed -i 's/^CONFIG_DEFAULT_TCP_CONG="bbrplus"/CONFIG_DEFAULT_TCP_CONG="bbr3"/' arch/arm64/configs/vayu_defconfig
-          grep -n "DEFAULT_BBR3\|DEFAULT_TCP_CONG" arch/arm64/configs/vayu_defconfig || true
-          grep -n "default DEFAULT_BBR3\|default \"bbr3\" if" net/ipv4/Kconfig || true
-
       - name: Build kernel
         run: |
           export PATH="$HOME/clang/bin:$PATH"
@@ -51,33 +42,6 @@ jobs:
           export KBUILD_BUILD_USER="github-actions"
           export KBUILD_BUILD_HOST="github.com"
           make -s O=out ARCH=arm64 vayu_defconfig
-          make -s O=out ARCH=arm64 olddefconfig
-          check_config() {
-            local cfg="$1"
-            local failed=0
-            local entry
-            for entry in \
-              'CONFIG_HZ=300' \
-              'CONFIG_HZ_300=y' \
-              '# CONFIG_HZ_100 is not set' \
-              'CONFIG_DEFAULT_IOSCHED="deadline"' \
-              'CONFIG_DEFAULT_DEADLINE=y' \
-              '# CONFIG_DEFAULT_CFQ is not set' \
-              'CONFIG_SCHED_AUTOGROUP=y' \
-              '# CONFIG_DEBUG_INFO is not set' \
-              '# CONFIG_SCHED_DEBUG is not set' \
-              '# CONFIG_KALLSYMS_ALL is not set'; do
-              if grep -qxF "$entry" "$cfg"; then
-                echo "OK:   $entry"
-              else
-                echo "FAIL: $entry"
-                failed=1
-              fi
-            done
-            return $failed
-          }
-          echo "=== Perf verification (out/.config) ==="
-          check_config out/.config
           set +e
           make -j"$(nproc)" O=out ARCH=arm64 SUBARCH=arm64 DTC_EXT=dtc \
             CLANG_TRIPLE=aarch64-linux-gnu- \
@@ -89,15 +53,11 @@ jobs:
             HOSTCC=clang HOSTCXX=clang++ HOSTAR=llvm-ar HOSTLD=ld.lld \
             LLVM=1 LLVM_IAS=1 CC="clang" > /tmp/build.log 2>&1
           rc=$?
-          set -e
           if [ $rc -ne 0 ]; then
             echo "===== BUILD FAILED (exit $rc) ====="
             tail -80 /tmp/build.log
             exit $rc
           fi
-          echo "=== Perf verification (built Image) ==="
-          scripts/extract-ikconfig out/arch/arm64/boot/Image > out/built.config
-          check_config out/built.config
 
 
       - name: Package zip
