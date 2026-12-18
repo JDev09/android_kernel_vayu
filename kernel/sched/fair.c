@@ -7348,6 +7348,23 @@ static inline int select_idle_sibling_cstate_aware(struct task_struct *p, int pr
 
 static int select_idle_sibling(struct task_struct *p, int prev, int target)
 {
+	int recent_used_cpu = p->recent_used_cpu;
+
+	/* Check a recently used CPU as a potential idle candidate: */
+	p->recent_used_cpu = prev;
+	if (recent_used_cpu != prev &&
+	    recent_used_cpu != target &&
+	    cpus_share_cache(recent_used_cpu, target) &&
+	    cpumask_test_cpu(recent_used_cpu, &p->cpus_allowed) &&
+	    idle_cpu(recent_used_cpu)) {
+		/*
+		 * Replace recent_used_cpu with prev as it is a potential
+		 * candidate for the next wake:
+		 */
+		p->recent_used_cpu = prev;
+		return recent_used_cpu;
+	}
+
 	if (!sysctl_sched_cstate_aware)
 		return __select_idle_sibling(p, prev, target);
 
