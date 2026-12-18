@@ -1161,7 +1161,7 @@ static void sugov_limits(struct cpufreq_policy *policy)
 }
 
 static struct cpufreq_governor schedutil_gov = {
-	.name = "Schedutilv3",
+	.name = "schedutil",
 	.owner = THIS_MODULE,
 	.dynamic_switching = true,
 	.init = sugov_init,
