@@ -7415,6 +7415,7 @@ static int select_idle_sibling(struct task_struct *p, int prev, int target)
 	    recent_used_cpu != target &&
 	    cpus_share_cache(recent_used_cpu, target) &&
 	    cpumask_test_cpu(recent_used_cpu, &p->cpus_allowed) &&
+	    !cpu_isolated(recent_used_cpu) &&
 	    idle_cpu(recent_used_cpu)) {
 		/*
 		 * Replace recent_used_cpu with prev as it is a potential
