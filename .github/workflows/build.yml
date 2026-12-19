@@ -64,8 +64,8 @@ jobs:
         run: |
           echo "=== boot dir ==="
           ls -la "$GITHUB_WORKSPACE/out/arch/arm64/boot/"
-          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git /tmp/AnyKernel3
-          cd /tmp/AnyKernel3
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git "$GITHUB_WORKSPACE/out/AnyKernel3"
+          cd "$GITHUB_WORKSPACE/out/AnyKernel3"
           rm -rf .git .github README.md
           cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/Image" .
           [ -f "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtbo.img" ] && cp "$GITHUB_WORKSPACE/out/arch/arm64/boot/dtbo.img" . || true
@@ -89,13 +89,11 @@ jobs:
           dump_boot;
           write_boot;
           EOF
-          zip -r9 "$GITHUB_WORKSPACE/out/vayu-Winter-AnyKernel3.zip" . -x "*.git*" "README.md" "*.md"
 
       - name: Upload artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: vayu-Winter-kernel
-          path: |
-            out/vayu-Winter-AnyKernel3.zip
+          name: vayu-Winter-AnyKernel3
+          path: out/AnyKernel3/
           if-no-files-found: warn
