@@ -3911,7 +3911,7 @@ static bool age_lruvec(struct lruvec *lruvec, struct scan_control *sc,
 }
 
 /* to protect the working set of the last N jiffies */
-static unsigned long lru_gen_min_ttl __read_mostly = 5 * HZ; // 5000ms
+static unsigned long lru_gen_min_ttl __read_mostly;
 static int lru_gen_min_ttl_unsatisfied;
 
 static void lru_gen_age_node(struct pglist_data *pgdat, struct scan_control *sc)
@@ -3957,18 +3957,9 @@ static void lru_gen_age_node(struct pglist_data *pgdat, struct scan_control *sc)
 	 * younger than min_ttl. However, another theoretical possibility is all
 	 * memcgs are either below min or empty.
 	 */
-	if (!success) {
-		pr_err("mglru: min_ttl unsatisfied, calling OOM killer\n");
+	if (!success && min_ttl) {
+		pr_err_ratelimited("mglru: min_ttl unsatisfied\n");
 		lru_gen_min_ttl_unsatisfied++;
-		if (mutex_trylock(&oom_lock) && !sc->order) {
-			struct oom_control oc = {
-				.gfp_mask = sc->gfp_mask,
-			};
-
-			out_of_memory(&oc);
-
-			mutex_unlock(&oom_lock);
-		}
 	}
 }
 

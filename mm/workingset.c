@@ -285,7 +285,7 @@ void lru_gen_refault(struct page *page, void *shadow)
 
 	token >>= LRU_REFS_WIDTH;
 	lruvec = mem_cgroup_lruvec(pgdat, memcg);
-	if (lruvec != mem_cgroup_lruvec(page_pgdat(page), page_memcg(page)))
+	if (lruvec != mem_cgroup_lruvec(page_pgdat(page), page_memcg_rcu(page)))
 		goto unlock;
 
 	lrugen = &lruvec->lrugen;
