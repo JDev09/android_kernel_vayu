@@ -55,7 +55,9 @@ jobs:
           rc=$?
           if [ $rc -ne 0 ]; then
             echo "===== BUILD FAILED (exit $rc) ====="
-            tail -80 /tmp/build.log
+            grep -n -i -E "error:|fatal error|undefined reference|No rule to make" /tmp/build.log | head -60
+            echo "===== END OF LOG ====="
+            tail -40 /tmp/build.log
             exit $rc
           fi
 
