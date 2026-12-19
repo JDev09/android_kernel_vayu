@@ -3802,7 +3802,6 @@ done:
 		return false;
 
 	inc_max_seq(lruvec);
-	wakeup_flusher_threads(0, WB_REASON_VMSCAN);
 
 	return true;
 }
