@@ -10493,8 +10493,8 @@ static int tavil_soc_codec_probe(struct snd_soc_codec *codec)
 	}
 	/* Class-H Init */
 	wcd_clsh_init(&tavil->clsh_d);
-	/* Default HPH Mode to Class-H Low HiFi */
-	tavil->hph_mode = CLS_H_LOHIFI;
+	/* Default HPH Mode to Class-H HiFi for better headphone linearity */
+	tavil->hph_mode = CLS_H_HIFI;
 
 	tavil->fw_data = devm_kzalloc(codec->dev, sizeof(*(tavil->fw_data)),
 				      GFP_KERNEL);
