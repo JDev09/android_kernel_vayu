@@ -1995,18 +1995,5 @@ And public attribution of xiaomi platforms(like J20S and so and)
                         bias-pull-down;
                 };
         };
-};
-
-/* Conservative GPU UV (vayu): lower one RPMH corner on mid bins only.
- * Max (675 MHz) and low bins left stock for stability.
- */
-&gpu_opp_table_v2 {
-	opp-499200000 {
-		opp-microvolt = <RPMH_REGULATOR_LEVEL_SVS_L1>;
-	};
-
-	opp-427000000 {
-		opp-microvolt = <RPMH_REGULATOR_LEVEL_SVS>;
-	};
 };;
 
