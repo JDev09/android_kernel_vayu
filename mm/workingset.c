@@ -264,7 +264,7 @@ void lru_gen_refault(struct page *page, void *shadow)
 	unsigned long min_seq;
 	struct lruvec *lruvec;
 	struct lru_gen_struct *lrugen;
-	struct mem_cgroup *memcg;
+	struct mem_cgroup *memcg, *page_memcg;
 	struct pglist_data *pgdat;
 	int type = page_is_file_cache(page);
 	int delta = hpage_nr_pages(page);
@@ -285,7 +285,10 @@ void lru_gen_refault(struct page *page, void *shadow)
 
 	token >>= LRU_REFS_WIDTH;
 	lruvec = mem_cgroup_lruvec(pgdat, memcg);
-	if (lruvec != mem_cgroup_lruvec(page_pgdat(page), page_memcg_rcu(page)))
+	page_memcg = page_memcg_rcu(page);
+	if (!mem_cgroup_disabled() && !page_memcg)
+		goto unlock;
+	if (lruvec != mem_cgroup_lruvec(page_pgdat(page), page_memcg))
 		goto unlock;
 
 	lrugen = &lruvec->lrugen;
