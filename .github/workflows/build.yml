@@ -97,8 +97,5 @@ jobs:
         with:
           name: vayu-Winter-kernel
           path: |
-            out/arch/arm64/boot/Image
-            out/arch/arm64/boot/dtbo.img
-            out/arch/arm64/boot/dtb.img
             out/vayu-Winter-AnyKernel3.zip
           if-no-files-found: warn
