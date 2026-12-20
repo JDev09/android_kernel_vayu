@@ -17,6 +17,7 @@
 #include "feature/sulog.h"
 #include "infra/event_queue.h"
 #include "klog.h" // IWYU pragma: keep
+#include "ksu_compat.h"
 #include "sulog/event.h"
 
 #define KSU_SULOG_MAX_QUEUED 256U

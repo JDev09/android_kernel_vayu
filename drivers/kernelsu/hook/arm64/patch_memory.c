@@ -11,6 +11,7 @@
 #include "linux/gfp.h" // IWYU pragma: keep
 #include "linux/uaccess.h"
 #include "linux/stop_machine.h"
+#include "ksu_compat.h"
 #include "asm/cacheflush.h"
 #include "asm-generic/fixmap.h"
 
