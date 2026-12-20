@@ -14,6 +14,50 @@
 #include "arch.h"
 #include "avc.h"
 
+#if defined(__aarch64__) && LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0)
+#define KSU_SYS_PREFIX(name) sys_##name
+
+#define ksyscall_0(name)                                                                                              \
+    ({                                                                                                                 \
+        extern typeof(KSU_SYS_PREFIX(name)) KSU_SYS_PREFIX(name);                                                      \
+        (long)KSU_SYS_PREFIX(name)();                                                                                  \
+    })
+#define ksyscall_1(name, a)                                                                                            \
+    ({                                                                                                                 \
+        extern typeof(KSU_SYS_PREFIX(name)) KSU_SYS_PREFIX(name);                                                      \
+        (long)KSU_SYS_PREFIX(name)(a);                                                                                 \
+    })
+#define ksyscall_2(name, a, b)                                                                                         \
+    ({                                                                                                                 \
+        extern typeof(KSU_SYS_PREFIX(name)) KSU_SYS_PREFIX(name);                                                      \
+        (long)KSU_SYS_PREFIX(name)(a, b);                                                                              \
+    })
+#define ksyscall_3(name, a, b, c)                                                                                      \
+    ({                                                                                                                 \
+        extern typeof(KSU_SYS_PREFIX(name)) KSU_SYS_PREFIX(name);                                                      \
+        (long)KSU_SYS_PREFIX(name)(a, b, c);                                                                           \
+    })
+#define ksyscall_4(name, a, b, c, d)                                                                                   \
+    ({                                                                                                                 \
+        extern typeof(KSU_SYS_PREFIX(name)) KSU_SYS_PREFIX(name);                                                      \
+        (long)KSU_SYS_PREFIX(name)(a, b, c, d);                                                                        \
+    })
+#define ksyscall_5(name, a, b, c, d, e)                                                                                \
+    ({                                                                                                                 \
+        extern typeof(KSU_SYS_PREFIX(name)) KSU_SYS_PREFIX(name);                                                      \
+        (long)KSU_SYS_PREFIX(name)(a, b, c, d, e);                                                                     \
+    })
+#define ksyscall_6(name, a, b, c, d, e, f)                                                                             \
+    ({                                                                                                                 \
+        extern typeof(KSU_SYS_PREFIX(name)) KSU_SYS_PREFIX(name);                                                      \
+        (long)KSU_SYS_PREFIX(name)(a, b, c, d, e, f);                                                                  \
+    })
+#define __ksyscall_arg_n(_1, _2, _3, _4, _5, _6, _7, N, ...) N
+#define __ksyscall_count_args(...) __ksyscall_arg_n(__VA_ARGS__, 6, 5, 4, 3, 2, 1, 0)
+#define __ksyscall_concat(a, b) a##b
+#define __ksyscall_exp(func, arg) __ksyscall_concat(func, arg)
+#define ksyscall(...) __ksyscall_exp(ksyscall_, __ksyscall_count_args(__VA_ARGS__))(__VA_ARGS__)
+#else
 #if defined(__aarch64__)
 #define KSU_SYS_PREFIX(name) __arm64_sys_##name
 #elif defined(__x86_64__)
@@ -58,6 +102,7 @@ static_assert(1 == 0, "Unsupported architecture!");
 #define __ksyscall_concat(a, b) a##b
 #define __ksyscall_exp(func, arg) __ksyscall_concat(func, arg)
 #define ksyscall(...) __ksyscall_exp(ksyscall_, __ksyscall_count_args(__VA_ARGS__))(__VA_ARGS__)
+#endif
 
 static inline void __user *userspace_stack_buffer(const void *d, size_t len)
 {

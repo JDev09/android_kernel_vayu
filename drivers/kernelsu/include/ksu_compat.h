@@ -40,4 +40,13 @@ static inline long copy_to_user_nofault(void __user *dst, const void *src, size_
 #endif
 #endif
 
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 9, 0)
+#ifndef symtab_search
+#define symtab_search(s, name) hashtab_search((s)->table, name)
+#endif
+#ifndef symtab_insert
+#define symtab_insert(s, name, datum) hashtab_insert((s)->table, name, datum)
+#endif
+#endif
+
 #endif

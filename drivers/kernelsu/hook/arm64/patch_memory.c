@@ -15,6 +15,35 @@
 #include "asm/cacheflush.h"
 #include "asm-generic/fixmap.h"
 
+// https://github.com/torvalds/linux/blob/v5.4/arch/arm64/include/asm/pgtable.h#L61
+#ifndef PTE_ADDR_LOW
+#define PTE_ADDR_LOW (((_AT(pteval_t, 1) << (48 - PAGE_SHIFT)) - 1) << PAGE_SHIFT)
+#endif
+
+#ifndef PTE_ADDR_MASK
+#define PTE_ADDR_MASK PTE_ADDR_LOW
+#endif
+
+#ifndef __pte_to_phys
+#define __pte_to_phys(pte) (pte_val(pte) & PTE_ADDR_MASK)
+#endif
+
+#ifndef __pud_to_phys
+#define __pud_to_phys(pud) __pte_to_phys(pud_pte(pud))
+#endif
+
+#ifndef __pmd_to_phys
+#define __pmd_to_phys(pmd) __pte_to_phys(pmd_pte(pmd))
+#endif
+
+// https://github.com/torvalds/linux/commit/3b8c9f1cdfc506e94e992ae66b68bbe416f89610
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 20, 0)
+__weak void __flush_icache_range(unsigned long start, unsigned long end)
+{
+    flush_icache_range(start, end);
+}
+#endif
+
 // https://github.com/fuqiuluo/ovo/blob/f7da411458e87d32438dc14fce5a3313ed0c967e/ovo/mmuhack.c#L21
 
 // Translate a kernel virtual address to a physical address by walking the

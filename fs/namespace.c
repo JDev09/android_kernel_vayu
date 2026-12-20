@@ -2340,6 +2340,18 @@ static int do_change_type(struct path *path, int ms_flags)
 }
 
 /*
+ * vayu: minimal path_mount backport for kernelsu mount namespace setup.
+ */
+int path_mount(const char *dev_name, struct path *path, const char *type_page, unsigned long flags, void *data_page)
+{
+	if (!dev_name && !type_page && !data_page &&
+	    (flags & (MS_SHARED | MS_PRIVATE | MS_SLAVE | MS_UNBINDABLE)))
+		return do_change_type(path, (int)flags);
+
+	return -EOPNOTSUPP;
+}
+
+/*
  * do loopback mount.
  */
 static int do_loopback(struct path *path, const char *old_name,

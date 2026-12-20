@@ -15,6 +15,7 @@
 #include <linux/version.h>
 #include <linux/mount.h>
 #include <linux/wait.h>
+#include <linux/dcache.h>
 
 #include "objsec.h"
 
@@ -484,6 +485,29 @@ static struct inode *ksu_anon_inode_make_secure_inode(const char *name, const st
     return inode;
 }
 
+static struct file *ksu_alloc_file_pseudo(struct inode *inode, struct vfsmount *mnt, const char *name, int flags,
+                                          const struct file_operations *fops)
+{
+    struct qstr this = QSTR_INIT(name, strlen(name));
+    struct path path;
+    struct file *file;
+
+    path.dentry = d_alloc_pseudo(mnt->mnt_sb, &this);
+    if (!path.dentry)
+        return ERR_PTR(-ENOMEM);
+    path.mnt = mntget(mnt);
+    ihold(inode);
+    d_instantiate(path.dentry, inode);
+
+    file = alloc_file(&path, OPEN_FMODE(flags), fops);
+    if (IS_ERR(file)) {
+        path_put(&path);
+        return file;
+    }
+    file->f_flags = flags & (O_ACCMODE | O_NONBLOCK);
+    return file;
+}
+
 static struct file *ksu_anon_inode_create_getfile_compat(const char *name, const struct file_operations *fops,
                                                          void *priv, int flags, const struct inode *context_inode)
 {
@@ -499,7 +523,7 @@ static struct file *ksu_anon_inode_create_getfile_compat(const char *name, const
         goto err;
     }
 
-    file = alloc_file_pseudo(inode, anon_inode_mnt, name, flags & (O_ACCMODE | O_NONBLOCK), fops);
+    file = ksu_alloc_file_pseudo(inode, anon_inode_mnt, name, flags & (O_ACCMODE | O_NONBLOCK), fops);
     if (IS_ERR(file))
         goto err_iput;
 
