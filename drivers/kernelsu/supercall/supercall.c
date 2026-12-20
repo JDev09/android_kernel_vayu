@@ -19,6 +19,7 @@
 #include "manager/manager_identity.h"
 #include "sulog/tiny_sulog.h"
 #include "feature/spoof_uname.h"
+#include "ksu_compat.h"
 
 #define KSU_DRIVER_PERMISSION_SU_SESSION (1UL << 0)
 

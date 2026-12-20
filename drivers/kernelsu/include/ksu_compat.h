@@ -4,6 +4,11 @@
 
 #include <linux/version.h>
 #include <linux/uaccess.h>
+#include <linux/task_work.h>
+
+#ifndef TWA_RESUME
+#define TWA_RESUME true
+#endif
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)
 #ifndef copy_from_kernel_nofault
