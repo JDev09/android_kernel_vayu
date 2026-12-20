@@ -3,8 +3,12 @@
 
 #include "../syscall_hook.h"
 
+#include <linux/atomic.h>
+#include <linux/jiffies.h>
 #include <linux/kallsyms.h>
 #include <linux/mutex.h>
+#include <linux/rcupdate.h>
+#include <linux/wait.h>
 #include <asm/cacheflush.h>
 #include <asm/unistd.h>
 #include "infra/symbol_resolver.h"
@@ -15,18 +19,6 @@
 
 syscall_fn_t *ksu_syscall_table = NULL;
 int ksu_dispatcher_nr = -1;
-
-long ksu_call_syscall(int nr, const struct pt_regs *regs)
-{
-#ifdef CONFIG_COMPAT
-    if (unlikely(is_compat_task())) {
-        pr_err("compat but hooked! Please report this as a issue");
-        return -EOPNOTSUPP;
-    }
-#endif
-
-    return ksu_syscall_table[nr](regs);
-}
 
 // Hook registration table: read with READ_ONCE from tracepoint/dispatcher
 // context, written with WRITE_ONCE from init/exit context.
@@ -42,6 +34,8 @@ struct syscall_hook_entry {
 static DEFINE_MUTEX(hooked_entries_lock);
 static struct syscall_hook_entry hooked_entries[16];
 static int hooked_count = 0;
+static atomic_t ksu_dispatcher_inflight = ATOMIC_INIT(0);
+static DECLARE_WAIT_QUEUE_HEAD(ksu_dispatcher_wq);
 
 static int patch_syscall_table(int nr, syscall_fn_t fn)
 {
@@ -159,21 +153,35 @@ static int __init ksu_find_ni_syscall_slots(int *out_slots, int max_slots)
  */
 static long __nocfi ksu_syscall_dispatcher(const struct pt_regs *regs)
 {
+    long ret;
+    int orig_nr;
+
+    atomic_inc(&ksu_dispatcher_inflight);
+
     /* Restore the trap state before the real handler (and signal restart)
      * sees it. Do not use a user argument register as scratch storage.
      */
-    int orig_nr = ksu_riscv_restore_syscall((struct pt_regs *)regs, ksu_dispatcher_nr, __NR_syscalls);
-    if (orig_nr < 0)
-        return orig_nr;
+    orig_nr = ksu_riscv_restore_syscall((struct pt_regs *)regs, ksu_dispatcher_nr, __NR_syscalls);
+    if (orig_nr < 0) {
+        ret = orig_nr;
+        goto out;
+    }
 
     if (likely(orig_nr >= 0 && orig_nr < __NR_syscalls)) {
         ksu_syscall_hook_fn fn = READ_ONCE(syscall_hooks[orig_nr]);
-        if (likely(fn))
-            return fn(orig_nr, regs);
+        if (likely(fn)) {
+            ret = fn(orig_nr, regs);
+            goto out;
+        }
     }
 
     /* A hook may have been removed after sys_enter selected this dispatcher. */
-    return ksu_syscall_table[orig_nr](regs);
+    ret = ksu_syscall_table[orig_nr](regs);
+
+out:
+    if (atomic_dec_and_test(&ksu_dispatcher_inflight))
+        wake_up(&ksu_dispatcher_wq);
+    return ret;
 }
 
 // Register a handler into the dispatcher's routing table.
@@ -253,6 +261,11 @@ void __exit ksu_syscall_hook_exit(void)
     hooked_count = 0;
     mutex_unlock(&hooked_entries_lock);
 
+    synchronize_rcu();
+    if (!wait_event_timeout(ksu_dispatcher_wq, atomic_read(&ksu_dispatcher_inflight) == 0, msecs_to_jiffies(5000))) {
+        pr_warn("timed out waiting for %d in-flight syscall dispatches\n", atomic_read(&ksu_dispatcher_inflight));
+    }
+
 clear_state:
     // Now that the syscall table is restored, clear internal state.
     // At this point the tracepoint is already unregistered and synchronized
@@ -263,49 +276,5 @@ clear_state:
 
     pr_info("all syscall hooks restored\n");
 }
-
-// stub here
-// because i think no usecase
-// ndk even no risc32 target
-#ifdef CONFIG_COMPAT
-// --- Dispatcher-based hook API (register/unregister) ---
-// Register a handler into the dispatcher's routing table for syscall @nr.
-// When a marked process invokes syscall @nr, the sys_enter tracepoint redirects
-// it to the unified dispatcher, which looks up @fn by @nr and calls it.
-// Does NOT modify the syscall table itself — the dispatcher slot is shared.
-// Returns 0 on success, -EEXIST if already registered, -EINVAL if nr invalid.
-int ksu_register_compat_syscall_hook(int nr, ksu_syscall_hook_fn fn)
-{
-    return -EOPNOTSUPP;
-}
-
-// Remove a handler from the dispatcher's routing table for syscall @nr.
-// The syscall table is not touched — only the dispatcher stops routing @nr.
-void ksu_unregister_compat_syscall_hook(int nr)
-{
-    // do nothing
-}
-
-// Check if a handler is registered in the dispatcher for syscall @nr.
-bool ksu_has_compat_syscall_hook(int nr)
-{
-    return false;
-}
-
-// --- Direct syscall table patching API (hook/unhook) ---
-// Directly overwrite syscall_table[@nr] with @fn using fixmap + stop_machine.
-// Saves the original handler to *@old (if non-NULL) and records the entry
-// for restoration at module exit. Use this for boot-time hooks that replace
-// a real syscall entry (e.g. ksud hooking __NR_execve/__NR_read/__NR_fstat).
-void ksu_compat_syscall_table_hook(int nr, syscall_fn_t fn, syscall_fn_t *old)
-{
-    // do nothing
-}
-
-void ksu_compat_syscall_table_unhook(int nr)
-{
-    // do nothing
-}
-#endif
 
 #endif /* __riscv */

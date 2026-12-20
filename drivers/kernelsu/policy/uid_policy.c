@@ -8,10 +8,7 @@
 #include <linux/poll.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
-#include <linux/vmalloc.h>
-#include <linux/eventpoll.h>
 
-#include "compat/kernel_compat.h"
 #include "policy/allowlist.h"
 #include "policy/uid_policy.h"
 #include "uapi/supercall.h"
@@ -56,18 +53,18 @@ int ksu_uid_policy_get_snapshot(void __user *arg)
     /* The profile table has at most U16_MAX entries. Bound user allocations. */
     capacity = min_t(u32, cmd.capacity, U16_MAX);
     if (capacity) {
-        entries = vmalloc(capacity * sizeof(*entries));
+        entries = kvmalloc_array(capacity, sizeof(*entries), GFP_KERNEL);
         if (!entries)
             return -ENOMEM;
     }
 
     ret = ksu_get_uid_policy_snapshot(&cmd, entries);
-    if (!ret && cmd.count && copy_to_user((void __user *)(uintptr_t)cmd.entries, entries, cmd.count * sizeof(*entries)))
+    if (!ret && cmd.count && copy_to_user(u64_to_user_ptr(cmd.entries), entries, cmd.count * sizeof(*entries)))
         ret = -EFAULT;
     if ((!ret || ret == -ENOSPC) && copy_to_user(arg, &cmd, sizeof(cmd)))
         ret = -EFAULT;
 
-    vfree(entries);
+    kvfree(entries);
     return ret;
 }
 
@@ -120,8 +117,7 @@ out:
     return ret;
 }
 
-// typedef unsigned __bitwise __poll_t;
-static unsigned __bitwise uid_policy_poll(struct file *file, poll_table *wait)
+static __poll_t uid_policy_poll(struct file *file, poll_table *wait)
 {
     struct uid_policy_reader *reader = file->private_data;
 

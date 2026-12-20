@@ -59,7 +59,7 @@ for i in "${!KMIS[@]}"; do
     else
         make -C "$KDIR" "M=$ODIR" "src=$MDIR" compile_commands.json modules CONFIG_KSU=m CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER=y
     fi
-    
+
     export PATH="$ORIG_PATH"
     echo ""
 done

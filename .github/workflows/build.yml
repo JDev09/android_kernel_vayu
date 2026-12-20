@@ -55,9 +55,9 @@ jobs:
           rc=$?
           if [ $rc -ne 0 ]; then
             echo "===== BUILD FAILED (exit $rc) ====="
-            grep -n -E "error:|fatal error:|undefined reference|No rule to make" /tmp/build.log | grep -v "Broken pipe" | head -40
+            grep -n -E "error:|fatal error:|undefined reference|No rule to make" /tmp/build.log | grep -v "Broken pipe" | head -80
             echo "===== END OF LOG ====="
-            tail -40 /tmp/build.log
+            tail -80 /tmp/build.log
             exit $rc
           fi
 
@@ -75,7 +75,7 @@ jobs:
           cat > anykernel.sh <<'EOF'
           ### AnyKernel3 Ramdisk Mod Script
           properties() { '
-          kernel.string=Winter Kernel (ReSukiSU) for vayu (Poco X3 Pro)
+          kernel.string=Winter Kernel (KowSU) for vayu (Poco X3 Pro)
           do.devicecheck=1
           do.modules=0
           do.systemless=0

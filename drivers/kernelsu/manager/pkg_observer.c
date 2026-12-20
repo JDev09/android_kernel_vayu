@@ -29,7 +29,7 @@ static void ksu_track_throne_tw_func(struct callback_head *cb)
     // Runs after exit_fs() if the task is exiting; path lookups would oops
     if (current->flags & PF_EXITING)
         return;
-    track_throne(TRACK_THRONE_FORCE_SYNCHRONOUS);
+    track_throne(false);
 }
 
 // Never scan from the fsnotify handler: fsnotify_mark_srcu and the rename's dir
@@ -51,7 +51,7 @@ static void ksu_defer_track_throne(void)
         }
     }
     pr_warn("defer track_throne failed, run it inline\n");
-    track_throne(TRACK_THRONE_FORCE_SYNCHRONOUS);
+    track_throne(false);
 }
 
 static int ksu_handle_inode_event(struct fsnotify_mark *mark, u32 mask, struct inode *inode, struct inode *dir,
@@ -147,18 +147,25 @@ int ksu_observer_init(void)
 #else
     g = fsnotify_alloc_group(&ksu_ops);
 #endif
-    if (IS_ERR(g))
-        return PTR_ERR(g);
+    if (IS_ERR(g)) {
+        ret = PTR_ERR(g);
+        g = NULL;
+        return ret;
+    }
 
     ret = watch_one_dir(&g_watch);
-    pr_info("%s done.\n", __func__);
+    pr_info("observer init done\n");
     return 0;
 }
 
 void __exit ksu_observer_exit(void)
 {
+    if (IS_ERR_OR_NULL(g))
+        return;
+
     unwatch_one_dir(&g_watch);
     // Wait for mark callbacks before module code is freed.
     fsnotify_destroy_group(g);
-    pr_info("%s: done.\n", __func__);
+    g = NULL;
+    pr_info("observer exit done\n");
 }

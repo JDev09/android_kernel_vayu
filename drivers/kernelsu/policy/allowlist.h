@@ -3,7 +3,7 @@
 
 #include <linux/types.h>
 #include <linux/uidgid.h>
-#include "policy/app_profile.h"
+#include "uapi/app_profile.h"
 
 struct ksu_get_uid_policy_snapshot_cmd;
 struct ksu_uid_policy;
@@ -20,7 +20,6 @@ void ksu_allowlist_init(void);
 void ksu_allowlist_exit(void);
 
 void ksu_load_allow_list(void);
-void ksu_load_allow_list_sync(void *unused);
 
 // Check if the uid is in allow list
 bool __ksu_is_allow_uid(uid_t uid);
@@ -64,7 +63,4 @@ static inline bool is_isolated_process(uid_t uid)
     uid_t appid = uid % PER_USER_RANGE;
     return appid >= FIRST_ISOLATED_UID && appid <= LAST_ISOLATED_UID;
 }
-
 #endif
-
-extern bool allow_shell;

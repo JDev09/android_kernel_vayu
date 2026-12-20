@@ -1,14 +1,11 @@
 #include "policy/feature.h"
 #include "klog.h" // IWYU pragma: keep
 
-#include <linux/version.h>
 #include <linux/bitmap.h>
 #include <linux/kernel.h>
 #include <linux/moduleparam.h>
 #include <linux/mutex.h>
 #include <linux/string.h>
-
-#include "compat/kernel_compat.h"
 
 static const struct ksu_feature_handler *feature_handlers[KSU_FEATURE_MAX];
 
@@ -98,13 +95,8 @@ static int force_feature_param_set(const char *val, const struct kernel_param *k
 }
 
 static const struct kernel_param_ops force_feature_param_ops = {
-// A bare `force_feature` would otherwise fail parse_args() and the whole module load
-// https://github.com/torvalds/linux/commit/6a4c264313c4ae32dc53821a9c57e0dc9696fb81
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 18, 0) || defined(KSU_COMPAT_HAS_KERNEL_PARAM_OPS_FL_NOARG)
+    // A bare `force_feature` would otherwise fail parse_args() and the whole module load
     .flags = KERNEL_PARAM_OPS_FL_NOARG,
-#elif LINUX_VERSION_CODE >= KERNEL_VERSION(3, 12, 0) || defined(KSU_COMPAT_HAS_KERNEL_PARAM_FL_NOARG)
-    .flags = KERNEL_PARAM_FL_NOARG,
-#endif
     .set = force_feature_param_set,
 };
 module_param_cb(force_feature, &force_feature_param_ops, NULL, 0);
