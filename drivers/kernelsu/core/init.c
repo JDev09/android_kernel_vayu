@@ -309,6 +309,10 @@ module_init(kernelsu_init);
 #endif
 module_exit(kernelsu_exit);
 
+#ifndef MODULE_IMPORT_NS
+#define MODULE_IMPORT_NS(ns)
+#endif
+
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("weishu");
 MODULE_DESCRIPTION("Android KernelSU");
