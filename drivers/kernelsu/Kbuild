@@ -68,7 +68,7 @@ endif
 # Vendored in-tree copy: version metadata pinned to BakaSU v1.0.0
 # (main @ fa2d5e6d, 4648 commits).
 KSU_LOCAL_VERSION := 4648
-KSU_VERSION := 30000 + $(KSU_LOCAL_VERSION) + 700
+KSU_VERSION := $(shell expr 30000 + $(KSU_LOCAL_VERSION) + 700)
 KSU_TAG_NAME := v1.0.0
 KSU_COMMIT_SHA := fa2d5e6d
 KSU_BRANCH_NAME := main
