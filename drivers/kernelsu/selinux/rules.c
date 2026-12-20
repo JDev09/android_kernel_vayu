@@ -1,14 +1,11 @@
-#include "linux/rcupdate.h"
-#include "security.h"
 #include <linux/uaccess.h>
 #include <linux/types.h>
 #include <linux/version.h>
-#include <linux/lockdep.h>
 #include <linux/slab.h>
-#include <linux/string.h>
 #include <linux/vmalloc.h>
-#include <linux/mount.h>
+#include <linux/string.h>
 #include <linux/rwlock.h>
+#include <linux/mount.h>
 
 #include "uapi/selinux.h"
 #include "klog.h" // IWYU pragma: keep
@@ -17,14 +14,20 @@
 #include "ss/services.h"
 #include "linux/lsm_audit.h" // IWYU pragma: keep
 #include "xfrm.h"
+#include "infra/symbol_resolver.h"
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0) || defined(KSU_COMPAT_HAS_SELINUX_POLICY_STRUCT)
+#define SELINUX_POLICY_INSTEAD_SELINUX_SS
+
 struct selinux_policy *backup_sepolicy;
+#else
+struct policydb *backup_policydb;
+struct sidtab *backup_sidtab;
 #endif
 
 #define ALL NULL
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0))
+#if ((!defined(KSU_COMPAT_USE_SELINUX_STATE)) || LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0))
 extern int avc_ss_reset(u32 seqno);
 #else
 extern int avc_ss_reset(struct selinux_avc *avc, u32 seqno);
@@ -32,7 +35,7 @@ extern int avc_ss_reset(struct selinux_avc *avc, u32 seqno);
 // reset avc cache table, otherwise the new rules will not take effect if already denied
 static void reset_avc_cache(u32 seqno)
 {
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0))
+#if ((!defined(KSU_COMPAT_USE_SELINUX_STATE)) || LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0))
     avc_ss_reset(seqno);
     selnl_notify_policyload(seqno);
     selinux_status_update_policyload(seqno);
@@ -45,7 +48,26 @@ static void reset_avc_cache(u32 seqno)
     selinux_xfrm_notify_policyload();
 }
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0) && !defined(KSU_COMPAT_HAS_POLICY_MUTEX)
+
+static struct policydb *get_policydb(void)
+{
+    struct policydb *db;
+// selinux_state does not exists before 4.19
+#ifdef KSU_COMPAT_USE_SELINUX_STATE
+#ifdef SELINUX_POLICY_INSTEAD_SELINUX_SS
+#error It should not happen!
+#else
+    struct selinux_ss *ss = selinux_state.ss;
+    db = &ss->policydb;
+#endif
+#else
+    db = &policydb;
+#endif
+    return db;
+}
+
+#if defined(KSU_COMPAT_USE_SELINUX_STATE) && !defined(SELINUX_POLICY_INSTEAD_SELINUX_SS)
 extern struct vfsmount *selinuxfs_mount;
 
 struct selinux_fs_info {
@@ -62,110 +84,85 @@ struct selinux_fs_info {
     struct selinux_state *state;
     struct super_block *sb;
 };
+#endif
 
-static struct policydb *get_policydb(void)
+#ifndef KSU_COMPAT_USE_SELINUX_STATE
+static struct mutex *ksu_sel_mutex_ptr = NULL;
+rwlock_t *ksu_policy_rwlock_ptr = NULL;
+static u32 *latest_granting_ptr = NULL;
+#endif // #ifndef KSU_COMPAT_USE_SELINUX_STATE
+
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0) && !defined(KSU_COMPAT_HAS_POLICY_MUTEX)
+u32 ksu_get_legacy_policy_generation(void)
 {
-    return &selinux_state.ss->policydb;
+#if defined(KSU_COMPAT_USE_SELINUX_STATE) && !defined(SELINUX_POLICY_INSTEAD_SELINUX_SS)
+    return selinux_state.ss->latest_granting;
+#else
+    return *latest_granting_ptr;
+#endif
 }
+#endif
 
 static inline void ksu_lock_sel_mutex_legacy(void)
 {
+// 4.14 - 5.10
+#if defined(KSU_COMPAT_USE_SELINUX_STATE) && !defined(SELINUX_POLICY_INSTEAD_SELINUX_SS)
     struct selinux_fs_info *fsi = selinuxfs_mount->mnt_sb->s_fs_info;
     mutex_lock(&fsi->mutex);
+// 4.14-
+#else
+    mutex_lock(ksu_sel_mutex_ptr);
+#endif
 }
 
 static inline void ksu_unlock_sel_mutex_legacy(void)
 {
+// 4.14 - 5.10
+#if defined(KSU_COMPAT_USE_SELINUX_STATE) && !defined(SELINUX_POLICY_INSTEAD_SELINUX_SS)
     struct selinux_fs_info *fsi = selinuxfs_mount->mnt_sb->s_fs_info;
     mutex_unlock(&fsi->mutex);
-}
-
-static inline void ksu_read_lock_policy_legacy(void)
-{
-    read_lock(&selinux_state.ss->policy_rwlock);
-}
-
-static inline void ksu_write_lock_policy_legacy(void)
-{
-    write_lock_irq(&selinux_state.ss->policy_rwlock);
-}
-
-static inline void ksu_unlock_policy_legacy(void)
-{
-    write_unlock_irq(&selinux_state.ss->policy_rwlock);
-}
-
-static inline void ksu_read_unlock_policy_legacy(void)
-{
-    read_unlock(&selinux_state.ss->policy_rwlock);
-}
-
-static int ksu_dup_policydb(struct policydb *old_db, struct policydb *new_db)
-{
-    struct policy_file fp = { 0 };
-    void *data;
-    int ret;
-    size_t len;
-
-    ksu_read_lock_policy_legacy();
-    len = old_db->len + (size_t)old_db->p_types.nprim * (sizeof(u32) + sizeof(u64));
-    ksu_read_unlock_policy_legacy();
-
-    data = vmalloc(len);
-    if (!data)
-        return -ENOMEM;
-
-    fp.data = data;
-    fp.len = len;
-
-    ksu_read_lock_policy_legacy();
-    ret = policydb_write(old_db, &fp);
-    ksu_read_unlock_policy_legacy();
-    if (ret) {
-        pr_err("sepolicy: policydb_write: %d\n", ret);
-        vfree(data);
-        return ret;
-    }
-    len -= fp.len;
-
-    fp.data = data;
-    fp.len = len;
-    ret = policydb_read(new_db, &fp);
-    if (ret) {
-        pr_err("sepolicy: policydb_read: %d\n", ret);
-        vfree(data);
-        return ret;
-    }
-    new_db->len = len;
-
-    vfree(data);
-    return (int)len;
-}
-
-static void ksu_destroy_policydb(struct policydb *db)
-{
-    policydb_destroy(db);
-}
+// 4.14-
+#else
+    mutex_unlock(ksu_sel_mutex_ptr);
 #endif
+}
+
+static inline void ksu_lock_sepolicy_legacy(void)
+{
+// 4.14 - 5.10
+#if defined(KSU_COMPAT_USE_SELINUX_STATE) && !defined(SELINUX_POLICY_INSTEAD_SELINUX_SS)
+    write_lock_irq(&selinux_state.ss->policy_rwlock);
+// 4.14-
+#else
+    write_lock_irq(ksu_policy_rwlock_ptr);
+#endif
+}
+
+static inline void ksu_unlock_sepolicy_legacy(void)
+{
+// 4.14 - 5.10
+#if defined(KSU_COMPAT_USE_SELINUX_STATE) && !defined(SELINUX_POLICY_INSTEAD_SELINUX_SS)
+    write_unlock_irq(&selinux_state.ss->policy_rwlock);
+// 4.14-
+#else
+    write_unlock_irq(ksu_policy_rwlock_ptr);
+#endif
+}
+
+#endif // KSU_COMPAT_HAS_POLICY_MUTEX
 
 void apply_kernelsu_rules()
 {
+    struct ksu_original_symbols *symbols;
     struct policydb *db;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
-    struct selinux_policy *pol, *old_pol;
-#else
-    struct policydb *policydb_ptr, *oldpolicydb, *newpolicydb;
-    int len;
-    u32 seqno;
-#endif
 
     if (!getenforce()) {
         pr_info("SELinux permissive or disabled, apply rules!\n");
     }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0) || defined(KSU_COMPAT_HAS_POLICY_MUTEX)
+    struct selinux_policy *pol, *old_pol;
     mutex_lock(&selinux_state.policy_mutex);
-
     old_pol = rcu_dereference_protected(selinux_state.policy, lockdep_is_held(&selinux_state.policy_mutex));
     backup_sepolicy = ksu_dup_sepolicy(old_pol);
     if (IS_ERR(backup_sepolicy)) {
@@ -194,30 +191,73 @@ void apply_kernelsu_rules()
         pr_err("failed to dup selinux_policy: %ld\n", PTR_ERR(pol));
         goto out_unlock;
     }
-
     db = &pol->policydb;
-
-    pol->latest_granting = old_pol->latest_granting + 1;
-    if (!ksu_set_original_types(db, &old_pol->policydb, pol->latest_granting))
-        pr_warn("failed to save original type metadata, use backup lookups\n");
 #else
-    policydb_ptr = get_policydb();
+    int len = 0;
+
+    struct policydb *policydb_ptr = get_policydb();
+
+    struct policydb *oldpolicydb, *newpolicydb, *tmpdb;
+
     oldpolicydb = kcalloc(2, sizeof(*oldpolicydb), GFP_KERNEL);
-    if (!oldpolicydb)
-        return;
     newpolicydb = oldpolicydb + 1;
     db = newpolicydb;
 
+    backup_policydb = kzalloc(sizeof(*backup_policydb), GFP_KERNEL);
+
     ksu_lock_sel_mutex_legacy();
+
 retry:
-    seqno = selinux_state.ss->latest_granting + 1;
-    len = ksu_dup_policydb(policydb_ptr, db);
+    len = ksu_dup_policydb(policydb_ptr, backup_policydb);
+    pr_info("len of ksu_dup_policydb (backup_db) output: %d", len);
     if (len < 0) {
-        pr_err("failed to dup policydb: %d\n", len);
-        kfree(oldpolicydb);
-        ksu_unlock_sel_mutex_legacy();
-        return;
+        pr_err("failed to dup policydb");
+        kfree(backup_policydb);
+        backup_policydb = NULL;
+        backup_sidtab = NULL;
+    } else {
+        backup_sidtab = kzalloc(sizeof(*backup_sidtab), GFP_KERNEL);
+        if (!backup_sidtab) {
+            pr_err("failed to alloc backup sidtab\n");
+            ksu_destroy_policydb(backup_policydb);
+            kfree(backup_policydb);
+            backup_policydb = NULL;
+            backup_sidtab = NULL;
+        } else {
+            int ret = policydb_load_isids(backup_policydb, backup_sidtab);
+            if (ret) {
+                pr_err("failed to load isids for backup sepolicy: %d!\n", ret);
+                kfree(backup_sidtab);
+                ksu_destroy_policydb(backup_policydb);
+                kfree(backup_policydb);
+                backup_policydb = NULL;
+                backup_sidtab = NULL;
+            } else {
+                pr_info("backup sepolicy success!\n");
+            }
+        }
     }
+
+    len = ksu_dup_policydb(policydb_ptr, db);
+    pr_info("len of ksu_dup_policydb output: %d", len);
+
+    if (len < 0) {
+        pr_err("failed to dup policydb\n");
+        goto out_free;
+    }
+#endif
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0) || defined(KSU_COMPAT_HAS_POLICY_MUTEX)
+    u32 seqno = pol->latest_granting = old_pol->latest_granting + 1;
+#elif defined(KSU_COMPAT_USE_SELINUX_STATE) && !defined(SELINUX_POLICY_INSTEAD_SELINUX_SS)
+    u32 seqno = selinux_state.ss->latest_granting + 1;
+#else
+    u32 seqno = (*latest_granting_ptr) + 1;
+#endif
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0) || defined(KSU_COMPAT_HAS_POLICY_MUTEX)
+    symbols = ksu_prepare_original_symbols(db, &old_pol->policydb, seqno);
+    if (!symbols)
+        pr_warn("failed to initialize original symbol metadata, use backup lookups\n");
 #endif
 
     ksu_type(db, KERNEL_SU_DOMAIN, "domain");
@@ -244,6 +284,10 @@ retry:
 
     // our ksud triggered by init
     ksu_allow(db, "init", KERNEL_SU_DOMAIN, ALL, ALL);
+
+    // restored from https://github.com/tiann/KernelSU/pull/3031
+    ksu_allow(db, "init", "adb_data_file", "file", ALL);
+    ksu_allow(db, "init", "adb_data_file", "dir", ALL); // #1289
 
     // copied from Magisk rules
     // suRights
@@ -295,34 +339,62 @@ retry:
     ksu_allow(db, "system_server", KERNEL_SU_DOMAIN, "process", "getpgid");
     ksu_allow(db, "system_server", KERNEL_SU_DOMAIN, "process", "sigkill");
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0) || defined(KSU_COMPAT_HAS_POLICY_MUTEX)
     rcu_assign_pointer(selinux_state.policy, pol);
+    ksu_publish_original_symbols(symbols);
     synchronize_rcu();
     ksu_destroy_sepolicy(old_pol);
 
-    reset_avc_cache(pol->latest_granting);
+    reset_avc_cache(seqno);
 out_unlock:
     mutex_unlock(&selinux_state.policy_mutex);
 #else
+    /* Save the old policydb to free later. */
     memcpy(oldpolicydb, policydb_ptr, sizeof(*policydb_ptr));
-    ksu_write_lock_policy_legacy();
+
+    /* Install the new policydb. */
+    ksu_lock_sepolicy_legacy();
+#if defined(KSU_COMPAT_USE_SELINUX_STATE) && !defined(SELINUX_POLICY_INSTEAD_SELINUX_SS)
     if (selinux_state.ss->latest_granting + 1 != seqno) {
-        ksu_unlock_policy_legacy();
+        // sepolicy edit by other, retry!
+        // mostly NEVER happen, because apply_kernelsu_rules is trigger by execve init second_stage
+        ksu_unlock_sepolicy_legacy();
         ksu_destroy_policydb(newpolicydb);
         memset(newpolicydb, 0, sizeof(*newpolicydb));
         goto retry;
     }
+#else
+    if ((*latest_granting_ptr) + 1 != seqno) {
+        // sepolicy edit by other, retry!
+        // mostly NEVER happen, because apply_kernelsu_rules is trigger by execve init second_stage
+        ksu_unlock_sepolicy_legacy();
+        ksu_destroy_policydb(newpolicydb);
+        memset(newpolicydb, 0, sizeof(*newpolicydb));
+        goto retry;
+    }
+#endif
+    symbols = ksu_prepare_original_symbols(policydb_ptr, oldpolicydb, seqno);
+    if (!symbols)
+        pr_warn("failed to initialize original symbol metadata, use backup lookups\n");
+#if defined(KSU_COMPAT_USE_SELINUX_STATE) && !defined(SELINUX_POLICY_INSTEAD_SELINUX_SS)
     selinux_state.ss->latest_granting = seqno;
+#else
+    (*latest_granting_ptr) = seqno;
+#endif
     memcpy(policydb_ptr, newpolicydb, sizeof(*policydb_ptr));
-    ksu_set_original_types(policydb_ptr, oldpolicydb, seqno);
-    ksu_unlock_policy_legacy();
+    ksu_publish_original_symbols(symbols);
+    ksu_unlock_sepolicy_legacy();
 
     reset_avc_cache(seqno);
 
+    /* Free the old policydb. */
     ksu_destroy_policydb(oldpolicydb);
+
+out_free:
+    /* Free buffer */
     kfree(oldpolicydb);
     ksu_unlock_sel_mutex_legacy();
-#endif
+#endif // !(LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0) || defined(KSU_COMPAT_HAS_POLICY_MUTEX))
 }
 
 #define KSU_SEPOLICY_MAX_BATCH_SIZE (8U * 1024U * 1024U)
@@ -592,32 +664,24 @@ static int apply_one_sepolicy_cmd(struct policydb *db, const struct sepol_data *
 
 int handle_sepolicy(void __user *user_data, u64 data_len)
 {
+    struct ksu_original_symbols *symbols;
     struct policydb *db;
     struct sepol_batch_cursor cursor;
     u8 *payload;
-    int ret;
-    int success_cmd_count;
-    u32 cmd_index;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
-    struct selinux_policy *pol, *old_pol;
-#else
-    struct policydb *policydb_ptr, *oldpolicydb, *newpolicydb;
-    int len;
+    int ret = 0;
+    int success_cmd_count = 0;
+    u32 cmd_index = 0;
     u32 seqno;
-#endif
 
-    if (!user_data || !data_len) {
+    if (!user_data || !data_len)
         return -EINVAL;
-    }
 
-    if (data_len > KSU_SEPOLICY_MAX_BATCH_SIZE) {
+    if (data_len > KSU_SEPOLICY_MAX_BATCH_SIZE)
         return -E2BIG;
-    }
 
-    payload = kvmalloc((size_t)data_len, GFP_KERNEL);
-    if (!payload) {
+    payload = vmalloc((size_t)data_len);
+    if (!payload)
         return -ENOMEM;
-    }
 
     if (copy_from_user(payload, user_data, (size_t)data_len)) {
         ret = -EFAULT;
@@ -628,9 +692,17 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
         pr_info("SELinux permissive or disabled when handle policy!\n");
     }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0) || defined(KSU_COMPAT_HAS_POLICY_MUTEX)
+    struct selinux_policy *pol, *old_pol;
+    // Starting from 5.10, selinux_state have __rcu "policy"
+    // It is _rcu, and have an policy mutex
+    // 	struct selinux_policy __rcu *policy;
+    // 	struct mutex policy_mutex;
+    //
+    // I think we can directly use this rcu to safety update selinux_policy
+    // this is also the upstream ksu way
     mutex_lock(&selinux_state.policy_mutex);
-
+retry:
     old_pol = rcu_dereference_protected(selinux_state.policy, lockdep_is_held(&selinux_state.policy_mutex));
     pol = ksu_dup_sepolicy(old_pol);
     if (IS_ERR(pol)) {
@@ -638,25 +710,32 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
         pr_err("ksu_dup_sepolicy err: %d\n", ret);
         goto out_unlock;
     }
+    seqno = pol->latest_granting = old_pol->latest_granting + 1;
     db = &pol->policydb;
 #else
-    policydb_ptr = get_policydb();
+    int len = 0;
+
+    struct policydb *policydb_ptr = get_policydb();
+
+    struct policydb *oldpolicydb, *newpolicydb, *tmpdb;
+
     oldpolicydb = kcalloc(2, sizeof(*oldpolicydb), GFP_KERNEL);
-    if (!oldpolicydb) {
-        ret = -ENOMEM;
-        goto out_free;
-    }
     newpolicydb = oldpolicydb + 1;
     db = newpolicydb;
 
     ksu_lock_sel_mutex_legacy();
 retry:
+#if defined(KSU_COMPAT_USE_SELINUX_STATE) && !defined(SELINUX_POLICY_INSTEAD_SELINUX_SS)
     seqno = selinux_state.ss->latest_granting + 1;
+#else
+    seqno = (*latest_granting_ptr) + 1;
+#endif
+
     len = ksu_dup_policydb(policydb_ptr, db);
+
     if (len < 0) {
-        ret = len;
         kfree(oldpolicydb);
-        ksu_unlock_sel_mutex_legacy();
+        ret = len;
         goto out_free;
     }
 #endif
@@ -703,16 +782,24 @@ retry:
         cmd_index++;
     }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
-    pol->latest_granting = old_pol->latest_granting + 1;
-    if (!ksu_advance_original_types(db, &old_pol->policydb, old_pol->latest_granting, pol->latest_granting))
-        pr_warn("failed to carry original type metadata, use backup lookups\n");
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0) || defined(KSU_COMPAT_HAS_POLICY_MUTEX)
+    // 5.10+
+    if (rcu_dereference_protected(selinux_state.policy, lockdep_is_held(&selinux_state.policy_mutex))->latest_granting +
+            1 !=
+        seqno) {
+        ksu_destroy_sepolicy(pol);
+        goto retry;
+    }
+    symbols = ksu_advance_original_symbols(db, &old_pol->policydb, old_pol->latest_granting, seqno);
+    if (!symbols)
+        pr_warn("failed to carry original symbol metadata, use backup lookups\n");
 
     rcu_assign_pointer(selinux_state.policy, pol);
+    ksu_publish_original_symbols(symbols);
     synchronize_rcu();
     ksu_destroy_sepolicy(old_pol);
 
-    reset_avc_cache(pol->latest_granting);
+    reset_avc_cache(seqno);
     ret = success_cmd_count;
     goto out_unlock;
 
@@ -722,34 +809,83 @@ out_unlock:
     mutex_unlock(&selinux_state.policy_mutex);
 #else
     ret = success_cmd_count;
+    /* Save the old policydb to free later. */
     memcpy(oldpolicydb, policydb_ptr, sizeof(*policydb_ptr));
-    ksu_write_lock_policy_legacy();
+
+    /* Install the new policydb. */
+    ksu_lock_sepolicy_legacy();
+#if defined(KSU_COMPAT_USE_SELINUX_STATE) && !defined(SELINUX_POLICY_INSTEAD_SELINUX_SS)
     if (selinux_state.ss->latest_granting + 1 != seqno) {
-        ksu_unlock_policy_legacy();
+        // sepolicy edit by other, retry!
+
+        ksu_unlock_sepolicy_legacy();
         ksu_destroy_policydb(newpolicydb);
         memset(newpolicydb, 0, sizeof(*newpolicydb));
         goto retry;
     }
+#else
+    if ((*latest_granting_ptr) + 1 != seqno) {
+        // sepolicy edit by other, retry!
+
+        ksu_unlock_sepolicy_legacy();
+        ksu_destroy_policydb(newpolicydb);
+        memset(newpolicydb, 0, sizeof(*newpolicydb));
+        goto retry;
+    }
+#endif
+    symbols = ksu_advance_original_symbols(policydb_ptr, policydb_ptr, seqno - 1, seqno);
+    if (!symbols)
+        pr_warn("failed to carry original symbol metadata, use backup lookups\n");
+#if defined(KSU_COMPAT_USE_SELINUX_STATE) && !defined(SELINUX_POLICY_INSTEAD_SELINUX_SS)
     selinux_state.ss->latest_granting = seqno;
+#else
+    (*latest_granting_ptr) = seqno;
+#endif
     memcpy(policydb_ptr, newpolicydb, sizeof(*policydb_ptr));
-    if (!ksu_advance_original_types(policydb_ptr, policydb_ptr, seqno - 1, seqno))
-        pr_warn("failed to carry original type metadata, use backup lookups\n");
-    ksu_unlock_policy_legacy();
+    ksu_publish_original_symbols(symbols);
+    ksu_unlock_sepolicy_legacy();
 
     reset_avc_cache(seqno);
 
+    /* Free the old policydb. */
     ksu_destroy_policydb(oldpolicydb);
-    kfree(oldpolicydb);
-    ksu_unlock_sel_mutex_legacy();
-    goto out_free;
 
+    /* Free buffer */
+    kfree(oldpolicydb);
+#endif
+out_free:
+    vfree(payload);
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0) && !defined(KSU_COMPAT_HAS_POLICY_MUTEX)
+    ksu_unlock_sel_mutex_legacy();
+#endif
+
+    return ret;
+
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0) && !defined(KSU_COMPAT_HAS_POLICY_MUTEX)
 out_drop_new_policy:
     ksu_destroy_policydb(newpolicydb);
     kfree(oldpolicydb);
-    ksu_unlock_sel_mutex_legacy();
+    goto out_free;
 #endif
-out_free:
-    kvfree(payload);
+}
 
-    return ret;
+void __init ksu_selinux_init()
+{
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 17, 0) && !defined(KSU_COMPAT_USE_SELINUX_STATE)
+
+#ifdef CONFIG_KALLSYMS_ALL
+    ksu_sel_mutex_ptr = (struct mutex *)ksu_resolve_symbol_for_functable_hook("sel_mutex");
+    ksu_policy_rwlock_ptr = (rwlock_t *)ksu_resolve_symbol_for_functable_hook("policy_rwlock");
+    latest_granting_ptr = (u32 *)ksu_resolve_symbol_for_functable_hook("latest_granting");
+#else
+    extern struct mutex sel_mutex;
+    extern rwlock_t policy_rwlock;
+    extern u32 latest_granting;
+
+    ksu_sel_mutex_ptr = &sel_mutex;
+    ksu_policy_rwlock_ptr = &policy_rwlock;
+    latest_granting_ptr = &latest_granting;
+#endif
+
+#endif
 }
