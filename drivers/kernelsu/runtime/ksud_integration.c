@@ -16,6 +16,7 @@
 #include <linux/types.h>
 #include <linux/uaccess.h>
 #include <linux/namei.h>
+#include <linux/sched/task_stack.h>
 #include <linux/workqueue.h>
 #include <linux/uio.h>
 #include <linux/stat.h>
@@ -597,7 +598,7 @@ static long ksu_sys_read(const struct pt_regs *regs)
     size_t *count_ptr = (size_t *)&PT_REGS_PARM3(regs);
 
     ksu_handle_sys_read(fd, buf_ptr, count_ptr);
-    return orig_sys_read(regs);
+    return ksu_call_syscall_fn(orig_sys_read, regs);
 }
 
 static long (*orig_sys_fstat)(const struct pt_regs *regs);
@@ -618,7 +619,7 @@ static long ksu_sys_fstat(const struct pt_regs *regs)
         fput(file);
     }
 
-    ret = orig_sys_fstat(regs);
+    ret = ksu_call_syscall_fn(orig_sys_fstat, regs);
 
     if (is_rc) {
         void __user *st_size_ptr = statbuf + offsetof(struct stat, st_size);
@@ -639,6 +640,20 @@ static long ksu_sys_fstat(const struct pt_regs *regs)
 
     return ret;
 }
+
+#if defined(__aarch64__) && KSU_ARM64_OLD_SYSCALL_ABI
+static long ksu_sys_read_old(unsigned long a0, unsigned long a1, unsigned long a2,
+                             unsigned long a3, unsigned long a4, unsigned long a5)
+{
+    return ksu_sys_read(task_pt_regs(current));
+}
+
+static long ksu_sys_fstat_old(unsigned long a0, unsigned long a1, unsigned long a2,
+                              unsigned long a3, unsigned long a4, unsigned long a5)
+{
+    return ksu_sys_fstat(task_pt_regs(current));
+}
+#endif
 
 static int input_handle_event_handler_pre(struct kprobe *p, struct pt_regs *regs)
 {
@@ -680,8 +695,13 @@ void __init ksu_ksud_init()
 {
     int ret;
 
+#if defined(__aarch64__) && KSU_ARM64_OLD_SYSCALL_ABI
+    ksu_syscall_table_hook(__NR_read, (syscall_fn_t)ksu_sys_read_old, &orig_sys_read);
+    ksu_syscall_table_hook(__NR_fstat, (syscall_fn_t)ksu_sys_fstat_old, &orig_sys_fstat);
+#else
     ksu_syscall_table_hook(__NR_read, ksu_sys_read, &orig_sys_read);
     ksu_syscall_table_hook(__NR_fstat, ksu_sys_fstat, &orig_sys_fstat);
+#endif
 
     ret = register_kprobe(&input_event_kp);
     pr_info("ksud: input_event_kp: %d\n", ret);

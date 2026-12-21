@@ -192,10 +192,13 @@ static void __init start_tp_tracking(void)
 {
     unsigned long flags;
 
-    if (!tp_probes)
-        return;
-
     ksu_tp_marker_lock(&flags);
+    if (!tp_probes) {
+        // Cannot track other tracepoint users; assume KSU owns the tracepoint.
+        ksu_set_only_listener_locked(true);
+        ksu_tp_marker_unlock(&flags);
+        return;
+    }
     tracking = true;
     update_marker_mode_locked();
     ksu_tp_marker_unlock(&flags);
@@ -208,6 +211,11 @@ static void __init init_tp_probes(void)
 
 static inline void start_tp_tracking(void)
 {
+    unsigned long flags;
+
+    ksu_tp_marker_lock(&flags);
+    ksu_set_only_listener_locked(true);
+    ksu_tp_marker_unlock(&flags);
 }
 static inline void remove_tp_probes(void)
 {

@@ -222,6 +222,16 @@ static int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void 
 
 static int reboot_handler_pre(struct kprobe *p, struct pt_regs *regs)
 {
+#if KSU_ARM64_OLD_SYSCALL_ABI
+    /* 4.14 kprobes directly on sys_reboot: args are normal C arguments. */
+    unsigned long arg4 = PT_REGS_SYSCALL_PARM4(regs);
+    int magic1 = (int)PT_REGS_PARM1(regs);
+    int magic2 = (int)PT_REGS_PARM2(regs);
+    int cmd = (int)PT_REGS_PARM3(regs);
+    void __user **arg = (void __user **)&arg4;
+
+    return ksu_handle_sys_reboot(magic1, magic2, cmd, arg);
+#else
     struct pt_regs *real_regs = PT_REAL_REGS(regs);
     int magic1 = (int)PT_REGS_SYSCALL_PARM1(real_regs);
     int magic2 = (int)PT_REGS_PARM2(real_regs);
@@ -229,7 +239,7 @@ static int reboot_handler_pre(struct kprobe *p, struct pt_regs *regs)
     void __user **arg = (void __user **)&PT_REGS_SYSCALL_PARM4(real_regs);
 
     return ksu_handle_sys_reboot(magic1, magic2, cmd, arg);
-
+#endif
 }
 
 static struct kprobe reboot_kp = {

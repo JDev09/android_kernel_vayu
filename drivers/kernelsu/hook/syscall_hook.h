@@ -1,6 +1,7 @@
 #ifndef __KSU_H_KSU_SYSCALL_HOOK
 #define __KSU_H_KSU_SYSCALL_HOOK
 #include <asm/syscall.h>
+#include "arch.h"
 
 #if defined(__x86_64__)
 typedef sys_call_ptr_t syscall_fn_t;
@@ -12,6 +13,28 @@ extern syscall_fn_t *ksu_syscall_table;
 
 // Dispatcher slot number in syscall table
 extern int ksu_dispatcher_nr;
+
+#if defined(__aarch64__) && KSU_ARM64_OLD_SYSCALL_ABI
+typedef long (*ksu_old_syscall_fn_t)(unsigned long, unsigned long, unsigned long,
+                                     unsigned long, unsigned long, unsigned long);
+#endif
+
+// Call an original syscall table entry with the ABI of the running kernel.
+static inline long ksu_call_syscall_fn(syscall_fn_t fn, const struct pt_regs *regs)
+{
+#if defined(__aarch64__) && KSU_ARM64_OLD_SYSCALL_ABI
+    ksu_old_syscall_fn_t old_fn = (ksu_old_syscall_fn_t)fn;
+    return old_fn(regs->regs[0], regs->regs[1], regs->regs[2],
+                  regs->regs[3], regs->regs[4], regs->regs[5]);
+#else
+    return fn(regs);
+#endif
+}
+
+static inline long ksu_call_syscall(int nr, const struct pt_regs *regs)
+{
+    return ksu_call_syscall_fn(ksu_syscall_table[nr], regs);
+}
 
 // Syscall hook handler type.
 // orig_nr: the original syscall number before redirection
