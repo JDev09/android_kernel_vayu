@@ -13,6 +13,7 @@
 #include "linux/stop_machine.h"
 #include "ksu_compat.h"
 #include "asm/cacheflush.h"
+#include "asm/pgtable.h"
 #include "asm-generic/fixmap.h"
 
 // https://github.com/torvalds/linux/blob/v5.4/arch/arm64/include/asm/pgtable.h#L61
@@ -75,7 +76,14 @@ unsigned long phys_from_virt(unsigned long addr, int *err)
 #endif
 
     pud = pud_offset(p4d, addr);
-    if (pud_none(*pud) || pud_bad(*pud))
+    if (pud_none(*pud))
+        goto fail;
+#if defined(pud_sect)
+    if (pud_sect(*pud)) {
+        return (pud_val(*pud) & PUD_MASK & PHYS_MASK) + (addr & ~PUD_MASK);
+    }
+#endif
+    if (pud_bad(*pud))
         goto fail;
 #if defined(pud_leaf)
     if (pud_leaf(*pud)) {
@@ -84,13 +92,19 @@ unsigned long phys_from_virt(unsigned long addr, int *err)
 #endif
 
     pmd = pmd_offset(pud, addr);
+    if (pmd_none(*pmd))
+        goto fail;
+#if defined(pmd_sect)
+    if (pmd_sect(*pmd)) {
+        return (pmd_val(*pmd) & PMD_MASK & PHYS_MASK) + (addr & ~PMD_MASK);
+    }
+#endif
 #if defined(pmd_leaf)
     if (pmd_leaf(*pmd)) {
         return __pmd_to_phys(*pmd) + ((addr & ~PMD_MASK));
     }
 #endif
-
-    if (pmd_none(*pmd) || pmd_bad(*pmd))
+    if (pmd_bad(*pmd))
         goto fail;
 
     pte = pte_offset_kernel(pmd, addr);
