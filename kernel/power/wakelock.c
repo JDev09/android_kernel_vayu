@@ -21,6 +21,12 @@
 #include <linux/workqueue.h>
 
 #include "power.h"
+#include <linux/boeffla_wl_blocker.h>
+#include <linux/string.h>
+
+char list_wl_search[LENGTH_LIST_WL_SEARCH] = {0};
+bool wl_blocker_active = false;
+bool wl_blocker_debug = false;
 
 static DEFINE_MUTEX(wakelocks_lock);
 
@@ -222,6 +228,16 @@ int pm_wake_lock(const char *buf)
 		ret = kstrtou64(skip_spaces(str), 10, &timeout_ns);
 		if (ret)
 			return -EINVAL;
+	}
+
+	if (wl_blocker_active) {
+		char needle[LENGTH_LIST_WL + 4];
+		snprintf(needle, sizeof(needle), ";%.*s;", (int)len, buf);
+		if (strstr(list_wl_search, needle)) {
+			if (wl_blocker_debug)
+				pr_info("Boeffla WL blocker: blocked %.*s\n", (int)len, buf);
+			return -EINVAL;
+		}
 	}
 
 	mutex_lock(&wakelocks_lock);
