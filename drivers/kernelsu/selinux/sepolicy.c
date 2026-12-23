@@ -1409,3 +1409,8 @@ out:
     return ERR_PTR(ret);
 }
 #endif
+
+#ifdef CONFIG_KSU_SUSFS
+int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u32 c_type, u32 orig_avd_allowed) { (void)s_type;(void)t_type;(void)c_type;(void)orig_avd_allowed; return 0; }
+int susfs_add_sus_type(const char *secctx, u32 type_value) { (void)secctx;(void)type_value; return 0; }
+#endif
