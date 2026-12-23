@@ -53,7 +53,7 @@ int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid)
     ksu_handle_umount(old_uid, new_uid);
 
 #ifdef CONFIG_KSU_SUSFS
-    if (new_uid.val >= 1000 && new_uid.val < 10000) {
+    if (new_uid >= 1000 && new_uid < 10000) {
         task_lock(current);
         current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC;
         task_unlock(current);
