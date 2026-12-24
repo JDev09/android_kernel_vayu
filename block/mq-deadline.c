@@ -26,7 +26,7 @@
 /*
  * See Documentation/block/deadline-iosched.txt
  */
-static const int read_expire = HZ / 3;  /* max time before a read is submitted. */
+static const int read_expire = HZ / 10; /* max time before a read is submitted (100 ms). */
 static const int write_expire = 5 * HZ; /* ditto for writes, these limits are SOFT! */
 static const int writes_starved = 2;    /* max times reads can starve a write */
 static const int fifo_batch = 16;       /* # of sequential requests treated as one
