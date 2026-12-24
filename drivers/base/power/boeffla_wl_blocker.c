@@ -27,7 +27,7 @@ static ssize_t wakelock_blocker_show(struct device *dev, struct device_attribute
 
 static ssize_t wakelock_blocker_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t n)
 {
-	if (n > LENGTH_LIST_WL)
+	if (n >= LENGTH_LIST_WL)
 		return -EINVAL;
 	sscanf(buf, "%s", list_wl);
 	build_search_string(list_wl_default, list_wl);
@@ -41,7 +41,7 @@ static ssize_t wakelock_blocker_default_show(struct device *dev, struct device_a
 
 static ssize_t wakelock_blocker_default_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t n)
 {
-	if (n > LENGTH_LIST_WL_DEFAULT)
+	if (n >= LENGTH_LIST_WL_DEFAULT)
 		return -EINVAL;
 	sscanf(buf, "%s", list_wl_default);
 	build_search_string(list_wl_default, list_wl);

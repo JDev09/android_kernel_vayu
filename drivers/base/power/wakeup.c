@@ -25,6 +25,31 @@
 
 #include "power.h"
 
+#ifdef CONFIG_PM_WAKELOCKS
+#include <linux/boeffla_wl_blocker.h>
+#include <linux/string.h>
+
+static bool boeffla_wl_is_blocked(struct wakeup_source *ws)
+{
+	char needle[64];
+
+	if (!wl_blocker_active || !ws || !ws->name)
+		return false;
+
+	if (strlen(ws->name) + 3 > sizeof(needle))
+		return false;
+
+	snprintf(needle, sizeof(needle), ";%s;", ws->name);
+	if (strstr(list_wl_search, needle)) {
+		if (wl_blocker_debug)
+			pr_info("Boeffla WL blocker: blocked kernel ws %s\n", ws->name);
+		return true;
+	}
+
+	return false;
+}
+#endif
+
 #ifndef CONFIG_SUSPEND
 suspend_state_t pm_suspend_target_state;
 #define pm_suspend_target_state	(PM_SUSPEND_ON)
@@ -604,6 +629,10 @@ static void wakeup_source_activate(struct wakeup_source *ws)
  */
 static void wakeup_source_report_event(struct wakeup_source *ws, bool hard)
 {
+#ifdef CONFIG_PM_WAKELOCKS
+	if (boeffla_wl_is_blocked(ws))
+		return;
+#endif
 	ws->event_count++;
 	/* This is racy, but the counter is approximate anyway. */
 	if (events_check_enabled)
@@ -816,6 +845,11 @@ void pm_wakeup_ws_event(struct wakeup_source *ws, unsigned int msec, bool hard)
 
 	if (!ws)
 		return;
+
+#ifdef CONFIG_PM_WAKELOCKS
+	if (boeffla_wl_is_blocked(ws))
+		return;
+#endif
 
 	spin_lock_irqsave(&ws->lock, flags);
 
