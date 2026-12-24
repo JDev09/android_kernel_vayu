@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-2.0
+# Enable Clang AutoFDO (Automatic Feedback-Directed Optimization).
+
+ifdef CONFIG_AUTOFDO_CLANG
+ifeq ($(cc-name),clang)
+
+autofdo-cflags := $(call cc-option, -fdebug-info-for-profiling)
+autofdo-cflags += $(call cc-option, -mllvm -enable-fs-discriminator=true)
+autofdo-cflags += $(call cc-option, -mllvm -improved-fs-discriminator=true)
+
+# Auto-detect committed profile at autofdo/vayu.afdo unless explicitly overridden
+ifeq ($(CLANG_AUTOFDO_PROFILE),)
+  ifneq ($(wildcard $(srctree)/autofdo/vayu.afdo),)
+    CLANG_AUTOFDO_PROFILE := $(abspath $(srctree)/autofdo/vayu.afdo)
+  endif
+else
+  CLANG_AUTOFDO_PROFILE := $(abspath $(CLANG_AUTOFDO_PROFILE))
+endif
+
+ifneq ($(CLANG_AUTOFDO_PROFILE),)
+  autofdo-cflags += -fprofile-sample-use=$(CLANG_AUTOFDO_PROFILE)
+  autofdo-cflags += $(call cc-option, -ffunction-sections)
+  autofdo-cflags += $(call cc-option, -fdata-sections)
+  ifdef CONFIG_LTO_CLANG
+    KBUILD_LDFLAGS += $(call ld-option, -mllvm -enable-fs-discriminator=true)
+    KBUILD_LDFLAGS += $(call ld-option, -mllvm -improved-fs-discriminator=true)
+    KBUILD_LDFLAGS += $(call ld-option, --lto-sample-profile=$(CLANG_AUTOFDO_PROFILE))
+  endif
+endif
+
+export CFLAGS_AUTOFDO_CLANG := $(autofdo-cflags)
+
+endif # clang
+endif # CONFIG_AUTOFDO_CLANG

@@ -681,6 +681,20 @@ config LTO_CLANG
 
 endchoice
 
+config ARCH_SUPPORTS_AUTOFDO_CLANG
+	bool
+
+config AUTOFDO_CLANG
+	bool "Enable Clang's AutoFDO build (EXPERIMENTAL)"
+	depends on ARCH_SUPPORTS_AUTOFDO_CLANG
+	help
+	  This option enables Clang's AutoFDO (Automatic Feedback-Directed
+	  Optimization) build. When a sample profile is provided via
+	  CLANG_AUTOFDO_PROFILE or committed at autofdo/vayu.afdo, Clang uses
+	  it to optimize hot code paths, inlining, and basic block layout.
+	  Without a profile file, it emits profiling discriminators so capture
+	  builds with CONFIG_DEBUG_INFO=y produce accurate sample profiles.
+
 config CFI
 	bool
 
