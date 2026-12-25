@@ -935,8 +935,8 @@ lto-clang-flags	:= -flto
 endif
 lto-clang-flags += -fvisibility=default $(call cc-option, -fsplit-lto-unit)
 
-# Allow modest cross-TU inlining for better performance without excessive bloat
-LD_FLAGS_LTO_CLANG := -mllvm -import-instr-limit=20
+# Limit inlining across translation units for stability and smaller binary size
+LD_FLAGS_LTO_CLANG := -mllvm -import-instr-limit=5
 
 KBUILD_LDFLAGS += $(LD_FLAGS_LTO_CLANG)
 KBUILD_LDFLAGS_MODULE += $(LD_FLAGS_LTO_CLANG)

@@ -21,7 +21,7 @@
 extern const char ksu_preinit_runner_start[];
 extern const char ksu_preinit_runner_end[];
 
-static bool ksu_preinit_enabled = true;
+static bool ksu_preinit_enabled = false;
 module_param_named(preinit, ksu_preinit_enabled, bool, 0);
 
 // Owned here until PID 1 executes it; the init section holding the blob is

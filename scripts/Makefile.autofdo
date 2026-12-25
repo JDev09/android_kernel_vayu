@@ -4,10 +4,6 @@
 ifdef CONFIG_AUTOFDO_CLANG
 ifeq ($(cc-name),clang)
 
-autofdo-cflags := $(call cc-option, -fdebug-info-for-profiling)
-autofdo-cflags += $(call cc-option, -mllvm -enable-fs-discriminator=true)
-autofdo-cflags += $(call cc-option, -mllvm -improved-fs-discriminator=true)
-
 # Auto-detect committed profile at autofdo/vayu.afdo unless explicitly overridden
 ifeq ($(CLANG_AUTOFDO_PROFILE),)
   ifneq ($(wildcard $(srctree)/autofdo/vayu.afdo),)
@@ -15,6 +11,13 @@ ifeq ($(CLANG_AUTOFDO_PROFILE),)
   endif
 else
   CLANG_AUTOFDO_PROFILE := $(abspath $(CLANG_AUTOFDO_PROFILE))
+endif
+
+autofdo-cflags :=
+ifneq ($(CLANG_AUTOFDO_PROFILE)$(CONFIG_DEBUG_INFO),)
+  autofdo-cflags += $(call cc-option, -fdebug-info-for-profiling)
+  autofdo-cflags += $(call cc-option, -mllvm -enable-fs-discriminator=true)
+  autofdo-cflags += $(call cc-option, -mllvm -improved-fs-discriminator=true)
 endif
 
 ifneq ($(CLANG_AUTOFDO_PROFILE),)
