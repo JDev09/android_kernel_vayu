@@ -39,7 +39,7 @@ static const struct {
 } gp_ops[] = {
 	[RCU_SYNC] = {
 		.sync = synchronize_rcu,
-		.call = call_rcu,
+		.call = call_rcu_flush,
 		.wait = rcu_barrier,
 		__INIT_HELD(rcu_read_lock_held)
 	},

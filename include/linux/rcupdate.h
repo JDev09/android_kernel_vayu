@@ -51,8 +51,14 @@
 
 #ifdef CONFIG_PREEMPT_RCU
 void call_rcu(struct rcu_head *head, rcu_callback_t func);
+#ifdef CONFIG_RCU_LAZY
+void call_rcu_flush(struct rcu_head *head, rcu_callback_t func);
+#else /* #ifdef CONFIG_RCU_LAZY */
+#define call_rcu_flush	call_rcu
+#endif /* #else #ifdef CONFIG_RCU_LAZY */
 #else /* #ifdef CONFIG_PREEMPT_RCU */
 #define	call_rcu	call_rcu_sched
+#define	call_rcu_flush	call_rcu_sched
 #endif /* #else #ifdef CONFIG_PREEMPT_RCU */
 
 void call_rcu_bh(struct rcu_head *head, rcu_callback_t func);
