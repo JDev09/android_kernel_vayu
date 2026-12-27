@@ -23,11 +23,10 @@ endif
 ifneq ($(CLANG_AUTOFDO_PROFILE),)
   autofdo-cflags += -fprofile-sample-use=$(CLANG_AUTOFDO_PROFILE)
   autofdo-cflags += $(call cc-option, -ffunction-sections)
-  autofdo-cflags += $(call cc-option, -fdata-sections)
   ifdef CONFIG_LTO_CLANG
-    KBUILD_LDFLAGS += $(call ld-option, -mllvm -enable-fs-discriminator=true)
-    KBUILD_LDFLAGS += $(call ld-option, -mllvm -improved-fs-discriminator=true)
-    KBUILD_LDFLAGS += $(call ld-option, --lto-sample-profile=$(CLANG_AUTOFDO_PROFILE))
+    LDFLAGS += $(call ld-option, -mllvm -enable-fs-discriminator=true)
+    LDFLAGS += $(call ld-option, -mllvm -improved-fs-discriminator=true)
+    LDFLAGS += $(call ld-option, --lto-sample-profile=$(CLANG_AUTOFDO_PROFILE))
   endif
 endif
 
