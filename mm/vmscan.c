@@ -3897,8 +3897,8 @@ static bool age_lruvec(struct lruvec *lruvec, struct scan_control *sc,
 	return true;
 }
 
-/* to protect the working set of the last N jiffies */
-static unsigned long lru_gen_min_ttl __read_mostly;
+/* to protect the working set of the last N jiffies (default 1000 ms) */
+static unsigned long lru_gen_min_ttl __read_mostly = HZ;
 static int lru_gen_min_ttl_unsatisfied;
 
 static void lru_gen_age_node(struct pglist_data *pgdat, struct scan_control *sc)
