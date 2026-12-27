@@ -502,8 +502,8 @@ static int ufshcd_disable_vreg(struct device *dev, struct ufs_vreg *vreg);
 
 #if IS_ENABLED(CONFIG_DEVFREQ_GOV_SIMPLE_ONDEMAND)
 static struct devfreq_simple_ondemand_data ufshcd_ondemand_data = {
-	.upthreshold = 70,
-	.downdifferential = 65,
+	.upthreshold = 40,
+	.downdifferential = 25,
 	.simple_scaling = 1,
 };
 
@@ -513,7 +513,7 @@ static void *gov_data;
 #endif
 
 static struct devfreq_dev_profile ufs_devfreq_profile = {
-	.polling_ms	= 60,
+	.polling_ms	= 50,
 	.target		= ufshcd_devfreq_target,
 	.get_dev_status	= ufshcd_devfreq_get_dev_status,
 };
@@ -2553,7 +2553,7 @@ static void ufshcd_init_clk_gating(struct ufs_hba *hba)
 	snprintf(wq_name, ARRAY_SIZE(wq_name), "ufs_clk_gating_%d",
 			hba->host->host_no);
 	hba->clk_gating.clk_gating_workq =
-		create_singlethread_workqueue(wq_name);
+		alloc_ordered_workqueue(wq_name, WQ_MEM_RECLAIM | WQ_HIGHPRI);
 
 	gating->is_enabled = true;
 
@@ -11316,7 +11316,8 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
 
 		snprintf(wq_name, sizeof(wq_name), "ufs_clkscaling_%d",
 			 host->host_no);
-		hba->clk_scaling.workq = create_singlethread_workqueue(wq_name);
+		hba->clk_scaling.workq = alloc_ordered_workqueue(wq_name,
+				WQ_MEM_RECLAIM | WQ_HIGHPRI);
 
 		ufshcd_clkscaling_init_sysfs(hba);
 	}

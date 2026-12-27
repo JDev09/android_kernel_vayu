@@ -1875,7 +1875,8 @@ static int ufs_qcom_pm_qos_init(struct ufs_qcom_host *host)
 	 */
 	snprintf(wq_name, ARRAY_SIZE(wq_name), "%s_%d", "ufs_pm_qos",
 		host->hba->host->host_no);
-	host->pm_qos.workq = create_singlethread_workqueue(wq_name);
+	host->pm_qos.workq = alloc_ordered_workqueue(wq_name,
+			WQ_MEM_RECLAIM | WQ_HIGHPRI);
 	if (!host->pm_qos.workq) {
 		dev_err(host->hba->dev, "%s: failed to create the workqueue\n",
 				__func__);
