@@ -2204,6 +2204,16 @@ static ssize_t disksize_store(struct device *dev,
 		goto out_unlock;
 	}
 
+#ifdef CONFIG_ZRAM_MULTI_COMP
+	if (!zram->comp_algs[ZRAM_SECONDARY_COMP][0] &&
+	    IS_ENABLED(CONFIG_CRYPTO_ZSTD) &&
+	    strcmp(zram->comp_algs[ZRAM_PRIMARY_COMP], "zstd") != 0 &&
+	    zcomp_available_algorithm("zstd")) {
+		strlcpy(zram->comp_algs[ZRAM_SECONDARY_COMP], "zstd",
+			sizeof(zram->comp_algs[ZRAM_SECONDARY_COMP]));
+	}
+#endif
+
 	zram->num_active_comps = 0;
 	for (prio = 0; prio < ZRAM_MAX_COMPS; prio++) {
 		if (!zram->comp_algs[prio][0])
