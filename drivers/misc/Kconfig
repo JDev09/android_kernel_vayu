@@ -561,6 +561,14 @@ config QPNP_MISC
 	  and the driver provides an API to check if this interrupt
 	  is available on the current PMIC chip.
 
+config FORCE_FAST_CHARGE
+	bool "Force faster charge rate for USB"
+	default y
+	help
+	  This allows users to override the default charge rate for USB.
+	  When enabled, charges at up to 900mA in USB 2.0 mode. Toggle
+	  at /sys/kernel/fast_charge/force_fast_charge.
+
 config OKL4_USER_VIRQ
 	tristate "User space accessible OKL4 virtual interrupts"
 	depends on OKL4_GUEST

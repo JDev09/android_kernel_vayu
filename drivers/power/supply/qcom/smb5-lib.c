@@ -23,6 +23,9 @@
 #include <linux/ktime.h>
 #include "smb5-lib.h"
 #include "smb5-reg.h"
+#ifdef CONFIG_FORCE_FAST_CHARGE
+#include <linux/fastchg.h>
+#endif
 #include "schgm-flash.h"
 #include "step-chg-jeita.h"
 #include "storm-watch.h"
@@ -1803,10 +1806,10 @@ static int set_sdp_current(struct smb_charger *chg, int icl_ua)
 	u8 icl_options;
 	const struct apsd_result *apsd_result = smblib_get_apsd_result(chg);
 
-	if (icl_ua == USBIN_500MA)
-	{
+#ifdef CONFIG_FORCE_FAST_CHARGE
+	if (force_fast_charge && icl_ua == USBIN_500MA)
 		icl_ua = USBIN_900MA;
-	}
+#endif
 
 	/* power source is SDP */
 	switch (icl_ua) {
