@@ -144,12 +144,12 @@ unsigned int walt_rotation_enabled;
 __read_mostly unsigned int sched_ravg_hist_size = 5;
 __read_mostly unsigned int sysctl_sched_ravg_hist_size = 5;
 
-static __read_mostly unsigned int sched_io_is_busy = 1;
+static __read_mostly unsigned int sched_io_is_busy = 0;
 
 __read_mostly unsigned int sched_window_stats_policy =
-	WINDOW_STATS_MAX_RECENT_AVG;
+	WINDOW_STATS_AVG;
 __read_mostly unsigned int sysctl_sched_window_stats_policy =
-	WINDOW_STATS_MAX_RECENT_AVG;
+	WINDOW_STATS_AVG;
 
 /* Window size (in ns) */
 __read_mostly unsigned int sched_ravg_window = MIN_SCHED_RAVG_WINDOW;
@@ -928,7 +928,8 @@ void set_window_start(struct rq *rq)
 unsigned int max_possible_efficiency = 1;
 unsigned int min_possible_efficiency = UINT_MAX;
 
-unsigned int sysctl_sched_conservative_pl;
+/* Scale predicted load down by TARGET_LOAD to avoid over-boosting freq. */
+unsigned int sysctl_sched_conservative_pl = 1;
 unsigned int sysctl_sched_many_wakeup_threshold = 1000;
 
 #define INC_STEP 8
@@ -2523,16 +2524,16 @@ DEFINE_RWLOCK(related_thread_group_lock);
  * Task groups whose aggregate demand on a cpu is more than
  * sched_group_upmigrate need to be up-migrated if possible.
  */
-unsigned int __read_mostly sched_group_upmigrate = 19000000;
-unsigned int __read_mostly sysctl_sched_group_upmigrate_pct = 95;
+unsigned int __read_mostly sched_group_upmigrate = 19600000;
+unsigned int __read_mostly sysctl_sched_group_upmigrate_pct = 98;
 
 /*
  * Task groups, once up-migrated, will need to drop their aggregate
  * demand to less than sched_group_downmigrate before they are "down"
  * migrated.
  */
-unsigned int __read_mostly sched_group_downmigrate = 17000000;
-unsigned int __read_mostly sysctl_sched_group_downmigrate_pct = 85;
+unsigned int __read_mostly sched_group_downmigrate = 18000000;
+unsigned int __read_mostly sysctl_sched_group_downmigrate_pct = 90;
 
 static int
 group_will_fit(struct sched_cluster *cluster, struct related_thread_group *grp,

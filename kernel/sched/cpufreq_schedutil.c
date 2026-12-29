@@ -1009,11 +1009,11 @@ static int sugov_init(struct cpufreq_policy *policy)
 				cpufreq_policy_transition_delay_us(policy);
 	tunables->down_rate_limit_us =
 				cpufreq_policy_transition_delay_us(policy);
-	/* Ramp up quickly, ramp down slowly to save power. */
+	/* Moderate ramp limits: smooth boosts without holding high freq too long. */
 	tunables->up_rate_limit_us = min_t(unsigned int,
-					   tunables->up_rate_limit_us, 500);
+					   tunables->up_rate_limit_us, 1000);
 	tunables->down_rate_limit_us = max_t(unsigned int,
-					     tunables->down_rate_limit_us, 10000);
+					     tunables->down_rate_limit_us, 2000);
 	tunables->hispeed_load = DEFAULT_HISPEED_LOAD;
 	tunables->hispeed_freq = 0;
 
@@ -1097,7 +1097,8 @@ static int sugov_start(struct cpufreq_policy *policy)
 		sg_cpu->cpu = cpu;
 		sg_cpu->sg_policy = sg_policy;
 		sg_cpu->flags = SCHED_CPUFREQ_RT;
-		sg_cpu->iowait_boost_max = policy->cpuinfo.max_freq;
+		/* Cap IO-wakeup boost to half of max freq to reduce heat. */
+		sg_cpu->iowait_boost_max = policy->cpuinfo.max_freq / 2;
 	}
 
 	for_each_cpu(cpu, policy->cpus) {

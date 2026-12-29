@@ -104,7 +104,7 @@ SCHED_FEAT(UTIL_EST, true)
  * Reset the estimated utilization to the current utilization when it
  * increases, instead of waiting for the EWMA to catch up.
  */
-SCHED_FEAT(UTIL_EST_FASTUP, true)
+SCHED_FEAT(UTIL_EST_FASTUP, false)
 
 /*
  * Energy aware scheduling. Use platform energy model to guide scheduling
